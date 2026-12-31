@@ -288,6 +288,8 @@ export class CameraRig {
 
   /** On its way from the car on show into the driver's view. */
   get arriving(): boolean { return this.start.running; }
+  /** Share of that way that is still to come, 0..1. */
+  get toCome(): number { return this.start.left; }
   /** The player drives already: be there sooner. */
   hurry(): void { this.start.hurry(); }
 

@@ -115,6 +115,9 @@ export class CrashCamera {
     if (afresh) this.known = false;
   }
 
+  /** Where the body is that it follows, without its shaking. */
+  sight(out: THREE.Vector3): THREE.Vector3 { return out.copy(this.known ? this.target : this.raw); }
+
   shiftZ(dz: number): void {
     this.raw.z += dz; this.target.z += dz; this.start.z += dz;
   }

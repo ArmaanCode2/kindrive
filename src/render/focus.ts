@@ -46,7 +46,7 @@ export class Focus {
       const far = this.to.subVectors(s.at, camera.position).dot(this.look), car = s.kind !== 'body';
       // How deep a car is along the view: each of its three halves, as far as it points that way.
       const deep = car ? this.along(1, 0, 0, s) * s.half.x + this.along(0, 1, 0, s) * s.half.y + this.along(0, 0, 1, s) * s.half.z + MARGIN : 0;
-      const near = Math.max(0.3, car ? far - deep : far - BEFORE), end = Math.max(near + 0.5, (car ? far + deep : far + BEHIND) + s.row), size = car ? SHOW : CRASH;
+      const near = Math.max(0.3, car ? far - deep : far - BEFORE), end = Math.max(near + 0.5, car ? far + deep + s.row * this.along(0, 0, 1, s) : far + BEHIND), size = car ? SHOW : CRASH;
       const k = out.z > 0 ? 1 - Math.exp(-FOLLOWS * dt) : 1;
       this.near += (near - this.near) * k;
       this.far += (end - this.far) * k;

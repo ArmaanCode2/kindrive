@@ -25,7 +25,7 @@
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
 import { CAR_IDS, DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
-import { SHAPES } from '../vehicle/shapes';
+import { ORIGIN, SHAPES } from '../vehicle/shapes';
 import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
@@ -52,6 +52,7 @@ import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { AirVolume, volumeLevel } from '../render/airVolume';
 import { shadeStrength } from '../render/depthShade';
+import { Focus, type Subject } from '../render/focus';
 import { GLOSSY } from '../render/paints';
 import { slotColor, soloColor, worn } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
@@ -477,6 +478,10 @@ export class Game {
   private burstPending = false;
   /** The rig follows our ragdoll (E's ragdoll camera). */
   private ragdollCamOn = false;
+  /** What the camera has in focus where nobody drives, and what it is told for that. */
+  private readonly focus = new Focus();
+  private readonly subject: Subject = { kind: null, row: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), half: new THREE.Vector3(), left: 0 };
+  private fieldAsked = false;
   /** The cockpit's steering arms are hidden (we were thrown out of our car). */
   private armsHidden = false;
   private soloResultShown = false;
@@ -557,6 +562,7 @@ export class Game {
     this.air = new AirVolume(renderer);
     this.courier = new Courier(renderer);
     this.picture.setOptions(this.tier);
+    this.bringField();
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     this.ctx = createScene(renderer, this.tier);
@@ -1247,6 +1253,7 @@ export class Game {
     this.tierSource = source;
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
+    this.bringField();
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
@@ -1822,6 +1829,7 @@ export class Game {
     const seenAt = past ? this.slowAt : viewing ? session!.playbackMs / 1000 : tSteady;
     this.lookAtSky(session, viewing, seenAt);
     this.lightScene(cockpitView, viewSeconds);
+    this.aimFocus(session, cockpitView, worldSeconds);
     if (viewing) this.drawHood(cockpitView, watched, shownAs(session!.carOf(watched)));
     else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, shownAs(sim.car.id));
     if (viewing) {
@@ -2909,6 +2917,26 @@ export class Game {
     }
     rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
     if (rush.z < 0.0005 || dt === 0 || this.rig.standing) rush.z = length;
+  }
+
+  /** What blurs the background of the menu and of a crash: a file of its own, asked for once there is a picture it can work on. Its shaders are made beside the page. */
+  private bringField(): void {
+    if (this.fieldAsked || !this.picture.hdr) return;
+    this.fieldAsked = true;
+    void bring(() => import('../render/depthOfField'), ASK_AGAIN_MS).then(async (m) => { const field = new m.DepthOfField(this.renderer); await field.ready(); this.picture.takeField(field); }).catch(() => {}); // (without it all is sharp, as on Low)
+  }
+
+  /** Whether the camera has something in focus: the car on show, or whoever was thrown out of theirs. Not in a drive, for whoever watches either, and not in the first moment of a crash, still behind the wheel. */
+  private aimFocus(session: MultiplayerSession | null, cockpitView: boolean, dt: number): void {
+    const s = this.subject, rig = this.rig, shape = SHAPES[shownAs(this.carView.carId)];
+    s.kind = !this.picture.hdr || cockpitView ? null : this.ragdollCamOn ? 'body' : rig.showing ? 'car' : null;
+    s.left = cockpitView ? 0 : rig.toCome;
+    // (Friends' cars stand in a line behind the first: all of them are on show.)
+    s.row = s.kind === 'car' && session ? Math.max(0, this.friendsParked(session) - (this.ownOnShow(session) ? 0 : 1)) * PARKED_APART : 0;
+    if (s.kind === 'body') rig.crash.sight(s.at); else { s.at.copy(this.pos); s.at.y += shape.height / 2 - ORIGIN; }
+    s.turn.copy(this.rot);
+    s.half.set(shape.width / 2, shape.height / 2, shape.length / 2);
+    this.focus.update(rig.camera, s, dt, this.picture.focus);
   }
 
   /** How wet the road is there: dry in a tunnel. */
