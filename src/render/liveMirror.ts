@@ -17,11 +17,9 @@ import { ROAD } from '../world/road';
 import { trafficCar, LOOKS } from './carModel';
 import type { PlayerCarView } from './playerCarView';
 import { playerCar, playerWheel } from './playerModels';
+import { LIVE_LAYER } from './scene';
 import { moving, showInstances } from './uploads';
 import { LIVE, ROAD_LINE_GLSL, WORLD } from './worldShading';
-
-/** What this picture is made of has it, and nothing else. */
-export const LIVE_LAYER = 5;
 
 /** The faces in the order of the graphics card, as it wants to have them: where each looks, and what is up in it. The one that looks down is never drawn: there is nothing but road. */
 const FACES: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[] = [

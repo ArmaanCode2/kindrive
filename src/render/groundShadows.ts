@@ -9,7 +9,7 @@ import type { Road } from '../world/road';
 import type { Light } from './atmosphere';
 import { thrownFrom } from './scene';
 import { sendPart } from './uploads';
-import { asksFar, LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { LAMP, PARS, richly, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 /** How a car stands on the road, metres. Its middle is the origin, +Z ahead. */
 export interface Stand {
@@ -197,7 +197,7 @@ export class GroundShadows {
     g.setIndex([0, 2, 1, 0, 3, 2]);
     (['place', 'turn', 'size', 'feet'] as const).forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, 4, i * 4)));
     g.instanceCount = 0;
-    this.mesh = new THREE.Mesh(g, asksFar(new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(g, richly(new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,

@@ -7,7 +7,7 @@ import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
 describe('a level lowered in the middle of a drive', () => {
   it('takes the load off but keeps what is compiled into the shaders, also over two steps', () => {
     const mid = withShadersOf(TIERS.mid, TIERS.high), low = withShadersOf(TIERS.low, mid);
-    for (const t of [mid, low]) for (const k of ['hdr', 'bloom', 'shadowMapSize', 'farShadows', 'anisotropy'] as const) expect(t[k]).toBe(TIERS.high[k]);
+    for (const t of [mid, low]) for (const k of ['hdr', 'bloom', 'shadowMapSize', 'rich', 'anisotropy'] as const) expect(t[k]).toBe(TIERS.high[k]);
     expect(low).toMatchObject({ name: 'low', targetFps: 30, targetHeight: 720, samples: 0, reflection: 'off', mirrorEveryNFrames: 0, drawDistance: TIERS.low.drawDistance, plants: TIERS.low.plants });
   });
 });

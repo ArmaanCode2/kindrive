@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sendPart } from './uploads';
 import { TUBE_GLSL } from './worksGlsl';
-import { asksFar, FAR_PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { FAR_PARS, richly, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 const FLOATS = 12;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */
@@ -118,7 +118,7 @@ export class PlantShadows {
     g.setAttribute('rise', new THREE.InterleavedBufferAttribute(this.data, 4, 4));
     g.setAttribute('stop_', new THREE.InterleavedBufferAttribute(this.data, 4, 8));
     g.instanceCount = 0;
-    this.material = asksFar(new THREE.ShaderMaterial({
+    this.material = richly(new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,

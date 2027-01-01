@@ -13,6 +13,8 @@ export const DECOR_LAYER = 1;
 export const SHADOW_LAYER = 4;
 /** What the sun's far maps see (farShadows.ts): what stands still in the nearer and in the wide one, and the cars. */
 export const FAR_LAYER = 5, WIDE_LAYER = 6, CARS_LAYER = 7;
+/** And what a car mirrors of the world round it (liveMirror.ts). */
+export const LIVE_LAYER = 8;
 
 export interface RenderContext {
   renderer: THREE.WebGLRenderer;

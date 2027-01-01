@@ -82,7 +82,7 @@ import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
 import { Courier, moving } from '../render/uploads';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
-import { LAMP, LIT_POSTS, patchSurface, setFarShaders, updateWorks, updateWorld, WORLD } from '../render/worldShading';
+import { LAMP, LIT_POSTS, patchSurface, setRichShaders, updateWorks, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
@@ -570,7 +570,7 @@ export class Game {
     this.bringField();
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
-    setFarShaders(this.tier.shadowMapSize > 0 && this.tier.farShadows);
+    setRichShaders(this.tier.rich);
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -1267,7 +1267,7 @@ export class Game {
    */
   private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean, underWay = false): void {
     const sameTier = optionOnly && name === this.tier.name;
-    const shadowsBefore = this.tier.shadowMapSize > 0, farBefore = shadowsBefore && this.tier.farShadows;
+    const shadowsBefore = this.tier.shadowMapSize > 0, richBefore = this.tier.rich;
     const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom, shadeBefore = this.tier.depthShade;
     const full = this.tierFor(name);
     this.tier = underWay ? withShadersOf(full, this.tier) : full;
@@ -1280,7 +1280,7 @@ export class Game {
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
-    setFarShaders(shadows && this.tier.farShadows);
+    setRichShaders(this.tier.rich);
     this.needFarShadows();
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
@@ -1313,7 +1313,7 @@ export class Game {
       });
     }
     // The recompile would otherwise land on the first crash frame.
-    if (shadowsBefore !== shadows || farBefore !== (shadows && this.tier.farShadows) || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
+    if (shadowsBefore !== shadows || richBefore !== this.tier.rich || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
     else if (glowBefore !== this.tier.bloom || (this.tier.depthShade && !shadeBefore)) this.picture.warm(); // (the finish's last pass, with or without the glow, and the shade in corners: else on their first frame)
     this.resize(this.viewport.width, this.viewport.height);
   }

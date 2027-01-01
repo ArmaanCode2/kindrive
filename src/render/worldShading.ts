@@ -224,26 +224,27 @@ float kdBurnsAt( float z ) {
 `;
 
 /**
- * The far shadows (farShadows.ts) are in the shaders of the levels that have them, and in no others: switched off by a number alone they still took a fifth of every picture on a chip without memory of its own.
+ * The far shadows (farShadows.ts) and what a car mirrors of the world (liveMirror.ts) are in the shaders of High and in no others: switched off by a number alone the shadows still took a fifth of every picture on a chip without memory of its own.
  * A change makes every shader anew, so it waits for a calm moment (quality.ts, withShadersOf).
  */
-let far = false;
+let rich = false;
 const asked = new Set<THREE.Material>();
-export function setFarShaders(on: boolean): void {
-  if (on === far) return;
-  far = on;
+export function setRichShaders(on: boolean): void {
+  if (on === rich) return;
+  rich = on;
   for (const m of asked) m.needsUpdate = true;
 }
-/** For a material that asks the far maps, when it has its shader: KD_FAR where there are any. */
-export function asksFar<T extends THREE.Material>(material: T): T {
+/** For a material that has one of them, when it has its shader: on High KD_FAR, and with `live` KD_LIVE. */
+export function richly<T extends THREE.Material>(material: T, live = false): T {
+  const defines = `#define KD_FAR\n${live ? '#define KD_LIVE\n' : ''}`;
   const before = material.onBeforeCompile, key = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
-    if (!far) return;
-    shader.vertexShader = `#define KD_FAR\n${shader.vertexShader}`;
-    shader.fragmentShader = `#define KD_FAR\n${shader.fragmentShader}`;
+    if (!rich) return;
+    shader.vertexShader = defines + shader.vertexShader;
+    shader.fragmentShader = defines + shader.fragmentShader;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}${far ? '-far' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}${rich ? '-rich' : ''}`;
   asked.add(material);
   material.addEventListener('dispose', () => asked.delete(material));
   return material;
@@ -1453,7 +1454,6 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   if (kind === 'faded') defines.KD_FADE = '';
   if (kind === 'glass' || kind === 'screen') defines.KD_GLASS = '';
   if (kind === 'screen') defines.KD_SCREEN = '';
-  if (paint && kind !== 'traffic') defines.KD_LIVE = ''; // (players' cars mirror what stands round them: liveMirror.ts)
   if (kind === 'plant' || kind === 'leaf') defines.KD_SWAY = '';
   if (kind === 'leaf') defines.KD_LEAF = '';
   if (kind === 'town') defines.KD_TOWN = '';
@@ -1503,7 +1503,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);
   };
   material.customProgramCacheKey = () => `kd-${kind}${skin ? '-skin' : coat ? '-coat' : ''}`;
-  return asksFar(material);
+  return richly(material, paint && kind !== 'traffic'); // (players' cars mirror what stands round them: liveMirror.ts)
 }
 
 let lineFrom = Number.NaN;
