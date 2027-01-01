@@ -553,6 +553,7 @@ float kdRoadX( float z ) {
 
 /** Written out: some graphics drivers handle a loop that reads a picture badly. */
 const times = (n: number, line: (i: number) => string): string => Array.from({ length: n }, (_, i) => line(i)).join('\n\t');
+const searched = (i: number): string => i === 0 ? 'c.xy' : `c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across )`;
 /**
  * The sun's shadow on road and land, in place of three's own: sharp where a thing stands on the ground and softer the
  * higher what throws it is, as shadows are. The map only answers whether something stands above a height, so that is
@@ -580,9 +581,10 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
-	${times(5, (i) => `found += 1.0 - textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across ), c.z ), 0.0 );`)}
+	// (Five looks for what stands there, the first at the place itself: round it alone an arm or a leg would be missed here and there, and its shadow would have holes.)
+	${times(5, (i) => `found += 1.0 - textureLod( map, vec3( ${searched(i)}, c.z ), 0.0 );`)}
 	if ( found <= 0.0 ) return kdInSun = mix( beyond, 1.0, shown ); // most of the road
-	${times(5, (i) => `at = c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across );
+	${times(5, (i) => `at = ${searched(i)};
 	height += 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
 	height += 0.2 * found;
 	float soft = min( 0.02 + 0.085 * height / found, 0.42 ), wide = max( soft * across, 1.2 / size.x ), lit = 0.0, far = 0.0, farLit = 1.0;
