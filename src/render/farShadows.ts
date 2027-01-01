@@ -23,12 +23,21 @@ const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048],
 const WIDE_EVERY = 12, WIDE_MOVED = 40;
 /** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one so much more seldom. */
 const SPARED_EVERY = 3, SPARED_WIDE = 3;
-/** The sun moves all the time in a run whose clock goes on. The maps follow it in steps of so many radians: with every step their pixels lie anew on the land. */
-const SUN_STEP = 0.0008;
+/** The light has turned so far, radians, that the wide map is drawn again at once (another sky; the clock of a run takes seconds for it). */
+const WIDE_TURNED = 0.005;
+/** The sun moves all the time in a run whose clock goes on, and the pixels of a map turn with it, round a place on the land near by that is changed after so many metres. */
+const HELD = 60;
 /** The highest land, over the road, that throws a shadow on it (what lies far out stands higher, and is not asked), metres. */
 const HIGH_LAND = 70;
 /** They come in within so many pictures when they are ready. */
 const COMES_IN = 40;
+/**
+ * Houses throw their shadows as if the light came from no lower than this (the sine of it), by being lower in the maps than they are: in the morning and in the evening a whole town would
+ * lie in its own shade otherwise, and it is the sun on the road between the houses which makes those hours.
+ */
+const TOWN_FROM = 0.55;
+/** How steep the light comes down, metres for each metre along the land. */
+const steep = (sine: number): number => sine / Math.sqrt(Math.max(1e-4, 1 - sine * sine));
 
 interface Throw { of: THREE.InstancedMesh; as: THREE.InstancedMesh }
 
@@ -39,6 +48,8 @@ class Far {
   size = 0;
   /** Middle of the square when it was drawn last (z from the beginning of the road). */
   readonly at = new Float64Array(3);
+  /** A place on the land, and where it lies between the map's pixels, metres across and up it. */
+  readonly held = new Float64Array(5).fill(Number.NaN);
   constructor(readonly box: { half: number; ahead: number; before: number; behind: number }, layers: readonly number[], private readonly map: { value: THREE.Texture | null }, readonly matrix: { value: THREE.Matrix4 }) {
     const { sun } = this, cam = sun.shadow.camera;
     cam.left = cam.bottom = -box.half; cam.right = cam.top = box.half; cam.near = 1; cam.far = box.before + box.behind;
@@ -56,6 +67,7 @@ class Far {
     shadow.map?.dispose();
     shadow.map = null;
     this.drawn = false;
+    this.held.fill(Number.NaN);
     this.map.value = null;
     if (size === 0) return;
     // (As three.js makes it, but for the numbers of a pixel: depth to the centimetre, and one byte for the colour nobody asks for.)
@@ -83,24 +95,35 @@ export class FarShadows {
   private readonly land: { mesh: THREE.Mesh; works: THREE.Mesh }[];
   private readonly group = new THREE.Group();
   private readonly toSun = new THREE.Vector3(0, 1, 0);
-  private readonly now = new THREE.Vector3();
+  /** The way the light came when the wide map was drawn. */
+  private readonly wideSun = new THREE.Vector3();
   private readonly across = new THREE.Vector3();
   private readonly upward = new THREE.Vector3();
   private readonly shift = new THREE.Matrix4();
   private originZ = Number.NaN;
   private carZ = 0;
-  private aheadZ = 1;
   private frames = 0;
   private sinceWide = 0;
   private due = 0;
   private spared = false;
   private here = 0;
+  /** How high a house is in the maps, as a share of what it is. */
+  private readonly lower = { value: 1 };
 
   /** `moving`: whatever else throws a shadow of its own there (bridges, gantries). */
   constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, traffic: TrafficRenderer, standing: readonly THREE.Mesh[]) {
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     // (Materials of their own: with three's one for all it would look up the shader again at each change from many of a thing to a single one.)
     const many = new THREE.MeshDepthMaterial({ colorWrite: false }), single = new THREE.MeshDepthMaterial({ colorWrite: false }), cars = new THREE.MeshDepthMaterial({ colorWrite: false });
+    const town = new THREE.MeshDepthMaterial({ colorWrite: false });
+    town.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { kdLower: this.lower, kdRoadY: WORLD.kdRoadY });
+      shader.vertexShader = `uniform float kdLower, kdRoadY;\n${shader.vertexShader}`.replace('#include <project_vertex>', /* glsl */`
+	vec4 mvPosition = instanceMatrix * vec4( transformed, 1.0 );
+	if ( kdLower < 1.0 && ( position.y > 0.5 || gl_InstanceID % 2 == 1 ) ) mvPosition.y = kdRoadY + kdLower * ( mvPosition.y - kdRoadY ); // (every second one stands on the roof of the one before)
+	mvPosition = modelViewMatrix * mvPosition;
+	gl_Position = projectionMatrix * mvPosition;`);
+    };
     const both = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.DoubleSide });
     const add = <T extends THREE.Mesh>(mesh: T, depth: THREE.Material, layers: readonly number[]): T => {
       mesh.castShadow = true;
@@ -125,7 +148,7 @@ export class FarShadows {
         else { if (level < 2) stand(of, simple, [FAR_LAYER]); stand(of, far, [WIDE_LAYER]); }
       }
     }
-    stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER]);
+    stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER], unseen, town);
     stand(lamps, lamps.geometry, [SHADOW_LAYER, FAR_LAYER]);
     for (const lods of traffic.looks) for (const of of lods) stand(of, lods[1].geometry, [CARS_LAYER], both, cars);
     this.land = chunks.land.map((c) => ({ mesh: add(new THREE.Mesh(c.decorMesh.geometry, unseen), single, []), works: add(new THREE.Mesh(c.worksMesh.geometry, unseen), single, []) }));
@@ -148,7 +171,7 @@ export class FarShadows {
     this.nearer.resize(a);
     this.wide.resize(b);
     this.group.visible = a > 0;
-    if (a === 0) { this.here = this.ctx.far = 0; WORLD.kdFar.value.x = WORLD.kdFar.value.y = WORLD.kdFarCars.value = 0; this.chunks.setSun(null); }
+    if (a === 0) { this.here = this.ctx.far = 0; WORLD.kdFarOn.value.x = WORLD.kdFarOn.value.y = WORLD.kdFarCars.value = 0; this.chunks.setSun(null); }
   }
 
   /**
@@ -161,32 +184,34 @@ export class FarShadows {
     if (originZ !== this.originZ && !Number.isNaN(this.originZ)) for (const m of [this.nearer, this.wide]) if (m.drawn) m.matrix.value.multiply(this.shift.makeTranslation(0, 0, originZ - this.originZ));
     this.originZ = originZ;
     if (this.nearer.size === 0) return;
-    const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFar.value;
+    const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFarOn.value;
     this.here = Math.min(1, this.here + 1 / COMES_IN);
     this.ctx.far = this.nearer.drawn ? this.here : 0;
     this.spared = spared;
     far.set(this.nearer.drawn ? strength * this.ctx.far : 0, this.wide.drawn ? strength * this.ctx.far : 0, (2 * NEARER.half) / Math.max(1, this.nearer.size), (2 * WIDE.half) / Math.max(1, this.wide.size));
     WORLD.kdFarCars.value = spared ? 0 : 1;
-    this.chunks.setSun(thrownFrom(l, this.ctx.far, this.now));
-    if (strength <= 0) return;
-    const turned = this.now.distanceToSquared(this.toSun) > SUN_STEP * SUN_STEP;
-    if (turned) this.toSun.copy(this.now);
+    this.chunks.setSun(thrownFrom(l, this.ctx.far, this.toSun));
+    this.lower.value = steep(this.toSun.y) / steep(Math.max(this.toSun.y, TOWN_FROM));
+    // (Nobody sees them now. The first time they are drawn all the same: their shaders are made then, and not in the middle of a drive when the sun comes up.)
+    if (strength <= 0 && this.nearer.drawn && (this.wide.drawn || this.wide.size === 0)) return;
     this.across.set(0, 1, 0).cross(this.toSun).normalize();
     this.upward.crossVectors(this.toSun, this.across);
     this.carZ = carZ;
     const flat = Math.hypot(look.x, look.z), lx = flat > 0.01 ? look.x / flat : 0, lz = flat > 0.01 ? look.z / flat : 1, eye = camera.position, z = eye.z + originZ;
-    this.aheadZ = lz;
     this.frames++;
     this.sinceWide++;
     if (!spared || this.frames % SPARED_EVERY === 0 || !this.nearer.drawn) { this.due |= 1; this.aim(this.nearer, eye.x + lx * NEARER.ahead, road.elevation(z + lz * NEARER.ahead), z + lz * NEARER.ahead); }
     if (this.wide.size === 0) return;
-    const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at;
-    if (!this.wide.drawn || turned || this.sinceWide >= WIDE_EVERY * (spared ? SPARED_WIDE : 1) || Math.abs(wx - at[0]) > WIDE_MOVED || Math.abs(wz - at[2]) > WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.aim(this.wide, wx, road.elevation(wz), wz); }
+    const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at, turned = this.toSun.distanceToSquared(this.wideSun) > WIDE_TURNED * WIDE_TURNED;
+    if (!this.wide.drawn || turned || this.sinceWide >= WIDE_EVERY * (spared ? SPARED_WIDE : 1) || Math.abs(wx - at[0]) > WIDE_MOVED || Math.abs(wz - at[2]) > WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.wideSun.copy(this.toSun); this.aim(this.wide, wx, road.elevation(wz), wz); }
   }
 
-  /** The square of a map round a place, moved by whole pixels counted from the beginning of the road (z is not from the floating origin): else its edges would crawl. */
+  /** The square of a map round a place, moved by whole pixels (z is from the beginning of the road, not from the floating origin): else its edges would crawl. */
   private aim(m: Far, x: number, y: number, z: number): void {
-    const { across, upward, toSun } = this, pixel = (2 * m.box.half) / m.size, a = x * across.x + y * across.y + z * across.z, b = x * upward.x + y * upward.y + z * upward.z, da = Math.round(a / pixel) * pixel - a, db = Math.round(b / pixel) * pixel - b;
+    const { across, upward, toSun } = this, h = m.held, pixel = (2 * m.box.half) / m.size;
+    if (Number.isNaN(h[0])) { h[0] = x; h[1] = y; h[2] = z; h[3] = h[4] = 0; }
+    const dx = x - h[0], dy = y - h[1], dz = z - h[2], a = h[3] + dx * across.x + dy * across.y + dz * across.z, b = h[4] + dx * upward.x + dy * upward.y + dz * upward.z, da = Math.round(a / pixel) * pixel - a, db = Math.round(b / pixel) * pixel - b;
+    if (Math.abs(dz) + Math.abs(dx) > HELD) { h[0] = x; h[1] = y; h[2] = z; h[3] = -da; h[4] = -db; }
     m.at[0] = x; m.at[1] = y; m.at[2] = z;
     const { sun } = m;
     sun.target.position.set(x + across.x * da + upward.x * db, y + across.y * da + upward.y * db, z + across.z * da + upward.z * db - this.originZ);

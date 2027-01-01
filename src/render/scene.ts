@@ -72,10 +72,10 @@ const SUN_DISTANCE = 420;
 /** So high the sun has to stand for shadows (the sine of it), and from there on they are whole. Without the far maps a lower sun would throw them out of the near one's square. */
 const SHADOW_LOW = 0.05, SHADOW_FULL = 0.14, LONG_LOW = 0.01, LONG_FULL = 0.05;
 /**
- * With the far maps a low sun throws its shadows as if it stood this high (the sine of it): four times as long as a thing is high, and no longer. As long as they really are,
+ * With the far maps a low sun throws its shadows as if it stood this high (the sine of it): not three times as long as a thing is high, and no longer. As long as they really are,
  * every hill and every house would take the evening's light off the whole road, and what comes into sight far ahead would darken the land before our car all at once.
  */
-export const THROWN_FROM = 0.24;
+export const THROWN_FROM = 0.34;
 /** The way the shadows come from, for the light and how much of the far maps there is. */
 export function thrownFrom(l: Readonly<Light>, far: number, out: THREE.Vector3): THREE.Vector3 {
   const y = Math.max(l.dirY, THROWN_FROM * far), flat = Math.hypot(l.dirX, l.dirZ) || 1, wide = Math.sqrt(Math.max(0, 1 - y * y)) / flat;

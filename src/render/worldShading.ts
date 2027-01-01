@@ -121,7 +121,7 @@ export const WORLD = {
   /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
   kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
   /** The sun's shadows far ahead (farShadows.ts): the nearer map and the wide one, the way from the world into each; how much of a shadow each draws (0: there is none) and how wide one of its pixels is, metres. */
-  kdFarMap: { value: null as THREE.Texture | null }, kdWideMap: { value: null as THREE.Texture | null }, kdFarAt: { value: new THREE.Matrix4() }, kdWideAt: { value: new THREE.Matrix4() }, kdFar: { value: new THREE.Vector4(0, 0, 1, 1) }, kdFarCars: { value: 0 },
+  kdFarMap: { value: null as THREE.Texture | null }, kdWideMap: { value: null as THREE.Texture | null }, kdFarAt: { value: new THREE.Matrix4() }, kdWideAt: { value: new THREE.Matrix4() }, kdFarOn: { value: new THREE.Vector4(0, 0, 1, 1) }, kdFarCars: { value: 0 },
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 }, kdSmear: { value: 1 },
   /** Rain on the cars (paintDrops.ts). */
   ...DROPS,
@@ -216,11 +216,11 @@ const FAR_RIM = 0.05;
 export const FAR_PARS = /* glsl */`
 #ifdef USE_SHADOWMAP
 uniform mat4 kdFarAt, kdWideAt;
-uniform vec4 kdFar;
+uniform vec4 kdFarOn;
 float kdInMap( vec3 c ) { vec3 r = min( c, 1.0 - c ); return smoothstep( 0.0, ${FAR_RIM.toFixed(2)}, min( min( r.x, r.y ), r.z * 4.0 ) ); }
 float kdMapped( vec3 p, bool low ) {
-	float share = kdFar.x > 0.0 ? kdFar.x * kdInMap( ( kdFarAt * vec4( p, 1.0 ) ).xyz ) : 0.0;
-	return low || kdFar.y <= 0.0 ? share : max( share, kdFar.y * kdInMap( ( kdWideAt * vec4( p, 1.0 ) ).xyz ) );
+	float share = kdFarOn.x > 0.0 ? kdFarOn.x * kdInMap( ( kdFarAt * vec4( p, 1.0 ) ).xyz ) : 0.0;
+	return low || kdFarOn.y <= 0.0 ? share : max( share, kdFarOn.y * kdInMap( ( kdWideAt * vec4( p, 1.0 ) ).xyz ) );
 }
 #endif
 `;
@@ -235,19 +235,19 @@ float kdFarLooks( sampler2DShadow map, vec3 c, vec3 a, vec3 b ) {
 	return 0.25 * ( textureLod( map, c - 1.5 * a + b, 0.0 ) + textureLod( map, c - 0.5 * a - b, 0.0 ) + textureLod( map, c + 0.5 * a + b, 0.0 ) + textureLod( map, c + 1.5 * a - b, 0.0 ) );
 }
 float kdFarSun( vec3 p, vec3 n, float high ) {
-	if ( kdFar.x + kdFar.y <= 0.0 ) return 1.0;
+	if ( kdFarOn.x + kdFarOn.y <= 0.0 ) return 1.0;
 	vec3 look = p - cameraPosition;
 	float t = length( look ), down = dot( look, n ), lit = 1.0;
 	vec3 along = look - n * down;
 	along *= inversesqrt( max( dot( along, along ), 0.0001 ) );
 	vec3 beside = cross( n, along ), from = p + kdSunDir * high, c = ( kdFarAt * vec4( from, 1.0 ) ).xyz;
-	float wide = 0.25 * t * kdPixel, far = min( wide * t / max( abs( down ), 0.02 * t + 0.01 ), 2.0 ), within = kdFar.x > 0.0 ? kdInMap( c ) : 0.0;
-	if ( within < 1.0 && kdFar.y > 0.0 ) {
+	float wide = 0.25 * t * kdPixel, far = min( wide * t / max( abs( down ), 0.02 * t + 0.01 ), 2.0 ), within = kdFarOn.x > 0.0 ? kdInMap( c ) : 0.0;
+	if ( within < 1.0 && kdFarOn.y > 0.0 ) {
 		vec3 d = ( kdWideAt * vec4( from, 1.0 ) ).xyz;
-		float share = kdFar.y * kdInMap( d );
-		if ( share > 0.0 ) lit = mix( 1.0, kdFarLooks( kdWideMap, d, mat3( kdWideAt ) * along * max( far, 0.6 * kdFar.w ), mat3( kdWideAt ) * beside * max( wide, 0.6 * kdFar.w ) ), share );
+		float share = kdFarOn.y * kdInMap( d );
+		if ( share > 0.0 ) lit = mix( 1.0, kdFarLooks( kdWideMap, d, mat3( kdWideAt ) * along * max( far, 0.6 * kdFarOn.w ), mat3( kdWideAt ) * beside * max( wide, 0.6 * kdFarOn.w ) ), share );
 	}
-	if ( within > 0.0 ) lit = mix( lit, mix( 1.0, kdFarLooks( kdFarMap, c, mat3( kdFarAt ) * along * max( far, 0.6 * kdFar.z ), mat3( kdFarAt ) * beside * max( wide, 0.6 * kdFar.z ) ), kdFar.x ), within );
+	if ( within > 0.0 ) lit = mix( lit, mix( 1.0, kdFarLooks( kdFarMap, c, mat3( kdFarAt ) * along * max( far, 0.6 * kdFarOn.z ), mat3( kdFarAt ) * beside * max( wide, 0.6 * kdFarOn.z ) ), kdFarOn.x ), within );
 	return lit;
 }
 #endif
@@ -483,7 +483,7 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, inverseTransformDirection( normalize( vNormal ), viewMatrix ), 0.1 );
 	#endif
 	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
-	if ( kdFar.x <= 0.0 && vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is in the maps only where there are far ones: without it the cars on it would throw their shadows into the valley)
+	if ( kdFarOn.x <= 0.0 && vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is in the maps only where there are far ones: without it the cars on it would throw their shadows into the valley)
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;

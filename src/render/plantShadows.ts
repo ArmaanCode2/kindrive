@@ -42,7 +42,7 @@ void main() {
 	float far = length( way ), length_ = min( far, rise.x * 3.0 );
 	#ifdef USE_SHADOWMAP
 	// Where the far maps draw all of its shadow the sheet is no longer than the dark round its foot.
-	if ( kdFar.x > 0.99 && kdMapped( spot.xyz, rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 && kdMapped( spot.xyz + vec3( way.x, 0.0, way.y ) * ( length_ / max( far, 0.01 ) ), rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 ) length_ = 0.0;
+	if ( kdFarOn.x > 0.99 && kdMapped( spot.xyz, rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 && kdMapped( spot.xyz + vec3( way.x, 0.0, way.y ) * ( length_ / max( far, 0.01 ) ), rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 ) length_ = 0.0;
 	#endif
 	vec2 ahead = far > 0.01 ? way / far : vec2( 1.0, 0.0 ), side = vec2( - ahead.y, ahead.x );
 	vAt = vec2( mix( - spot.w, max( length_, spot.w ), position.x ), position.z * spot.w * 1.08 );
@@ -90,7 +90,7 @@ void main() {
 		drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	}
 	#ifdef USE_SHADOWMAP
-	if ( kdFar.x > 0.0 && hid > 0.0 ) drawn = max( drawn, kdMapped( vWorld, shape > 2.5 ) ); // (and the far maps all of them)
+	if ( kdFarOn.x > 0.0 && hid > 0.0 ) drawn = max( drawn, kdMapped( vWorld, shape > 2.5 ) ); // (and the far maps all of them)
 	#endif
 	vec3 all_ = uSky + uSunlight * ( 1.0 - hid * drawn ), left = uSky * ( 1.0 - under ) + uSunlight * ( 1.0 - hid );
 	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );
