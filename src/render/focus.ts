@@ -10,6 +10,8 @@ const TAKES = 0.5;
 const GONE_AT = 0.25;
 /** The focus follows its subject this fast, 1/s: it goes over softly from the car to the body that is thrown out of it. */
 const FOLLOWS = 7;
+/** It is given up where a picture with it takes more than this share of the time there is for one, over about so many seconds. */
+const HEAVY = 0.95, PATIENCE = 2;
 /** Sharp before the first and behind the last corner of the car on show, m; and before and behind a body. */
 const MARGIN = 0.25, BEFORE = 1.3, BEHIND = 4.5;
 
@@ -29,6 +31,9 @@ export interface Subject {
 export class Focus {
   /** How much of it there is, 0..1, before it is made soft at both ends. */
   private share = 0;
+  /** Of the time there is for a picture, what the last ones with it took; and whether that was too much. */
+  private strain = 0;
+  private tooMuch = false;
   private size = SHOW;
   private near = 1;
   private far = 1;
@@ -36,9 +41,18 @@ export class Focus {
   private readonly to = new THREE.Vector3();
   private readonly axis = new THREE.Vector3();
 
+  /** A picture with it took `ms` of the `time` there was. What is least missed goes first, before the resolution and the level of quality (governor.ts): on a card that cannot keep up all is sharp. */
+  weigh(ms: number, time: number, dt: number): void {
+    if (!(ms > 0)) return;
+    this.strain += (Math.min(ms / time, 2) - this.strain) * (1 - Math.exp(-Math.min(dt, 0.1) / PATIENCE));
+    if (this.strain > HEAVY) this.tooMuch = true;
+  }
+  /** Another quality: it is tried again. */
+  retry(): void { this.strain = 0; this.tooMuch = false; }
+
   /** For the picture: the nearest and the farthest that is sharp, m along the view, and the largest circle (0: all is sharp). */
   update(camera: THREE.PerspectiveCamera, s: Subject, dt: number, out: THREE.Vector3): THREE.Vector3 {
-    if (s.kind !== null) this.share = Math.min(1, this.share + dt / TAKES);
+    if (s.kind !== null) this.share = this.tooMuch ? Math.max(0, this.share - dt / TAKES) : Math.min(1, this.share + dt / TAKES);
     else this.share = Math.min(Math.max(0, this.share - dt / TAKES), Math.max(0, (s.left - GONE_AT) / (1 - GONE_AT)));
     if (this.share <= 0) { out.z = 0; return out; }
     if (s.kind !== null || s.left > 0) {

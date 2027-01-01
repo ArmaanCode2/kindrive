@@ -1,5 +1,5 @@
 // How the blur of the menu comes and goes: pictures in a row, with the numbers of the focus in each. node temp/tools/focusmove.mjs <name> ; BASE= TIER= SKY= CAR= VIEW=chase|cockpit
-// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat), still (the menu, pictures 1/30 s apart, and how much each differs from the one before)
+// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat), still (the menu, pictures 1/30 s apart, and how restless they are; AT=metres: there)
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/focus', name = process.argv[2] ?? 'move', what = process.env.WHAT ?? 'drive', [weather, time] = (process.env.SKY ?? 'clear-day').split('-'); mkdirSync(out, { recursive: true });
@@ -16,14 +16,16 @@ try {
     window.__steps = async (n, ms, keep) => { const list = []; await new Promise((done) => { window.requestAnimationFrame = (cb) => { window.__cb = cb; done(); return 0; }; }); let t = window.__clock ?? performance.now(); const now = performance.now.bind(performance); performance.now = () => t;
       for (let i = 0; i < n; i++) { t += ms; const cb = window.__cb; window.requestAnimationFrame = (f) => { window.__cb = f; return 0; }; cb(t); if (keep(i)) { const f = g.picture.focus; list.push([i, [f.x, f.y, f.z], g.rig.showing, g.rig.arriving, g.renderer.domElement.toDataURL('image/jpeg', 0.92)]); } }
       window.__clock = t; performance.now = now; window.requestAnimationFrame = real; real(window.__cb); return list; }; });
+  const place = (z, v, view) => p.evaluate(([z, v, view]) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05); if (view) g.rig.setMode(view); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.58, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: v * Math.sin(2 * turn), vy: 0, vz: v * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, [z, v, view]);
   let list = [];
   if (what === 'drive') { list = await p.evaluate(async (hurry) => { __app.solo(); if (hurry) __game.simInput.throttle = 1; return __steps(110, 1000 / 60, (i) => i % 10 === 0); }, process.env.HURRY); }
   else if (what === 'crash') {
     await p.evaluate(() => __app.solo()); await p.waitForTimeout(2500);
-    await p.evaluate(([z, view]) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05), v = 32; g.rig.setMode(view); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.58, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: v * Math.sin(2 * turn), vy: 0, vz: v * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, [Number(process.env.AT ?? 900), process.env.VIEW ?? 'chase']); await p.waitForTimeout(500);
+    await place(Number(process.env.AT ?? 900), 32, process.env.VIEW ?? 'chase'); await p.waitForTimeout(500);
     list = await p.evaluate(async () => { __game.debugCrash(); return __steps(132, 1000 / 60, (i) => i % 12 === 0); });
   } else {
     // (How restless it is: what a pixel does that is not a steady change, in 1/255, all sharp and as it is; the blur may not be more so than the sharp picture.)
+    if (process.env.AT) { await place(Number(process.env.AT), 0); await p.waitForTimeout(2500); }
     const keep = (sharp) => p.evaluate(async (sharp) => { const f = __game.picture, r = f.field.render; if (sharp) f.field.render = () => {}; const l = await __steps(24, 1000 / 30, (i) => i > 11); f.field.render = r; return l; }, sharp);
     const restless = (l) => p.evaluate(async (urls) => { const px = []; for (const u of urls) { const i = new Image(); i.src = u; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), x = c.getContext('2d'); x.drawImage(i, 0, 0); px.push(x.getImageData(0, 0, i.width, i.height).data); }
       let sum = 0, n = 0, most = 0; for (let k = 1; k + 1 < px.length; k++) for (let j = 0; j < px[k].length; j += 4) { const d = Math.abs(px[k - 1][j + 1] - 2 * px[k][j + 1] + px[k + 1][j + 1]); sum += d; n++; if (d > 24) most++; } return [sum / n, most / n * 100]; }, l.map((x) => x[4]));
@@ -31,7 +33,9 @@ try {
     for (const [k, l] of [['sharp', sharp], ['blurred', list]]) { const [a, b] = await restless(l); console.log(k.padEnd(8), `restless ${a.toFixed(3)} of 255, ${b.toFixed(3)} % of the pixels jump`); }
   }
   for (const [i, f, showing, arriving] of list) console.log(String(i).padStart(3), f.map((x) => x.toFixed(4)).join(' '), showing ? 'on show' : arriving ? 'on the way' : '');
+  // CROP=x,y,width,height: that part of each picture alone, as large as it fits.
+  const [cx, cy, cw, ch] = (process.env.CROP ?? '0,0,1280,720').split(',').map(Number), cut = (u) => `<div style="overflow:hidden;position:relative;aspect-ratio:${cw}/${ch}"><img style="position:absolute;width:${1280 / cw * 100}%;left:${-cx / cw * 100}%;top:${-cy / ch * 100}%" src="${u}"></div>`;
   const s = await p.context().newPage(); await s.setViewportSize({ width: 1920, height: 200 });
-  await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${process.env.COLS ?? 3},1fr);gap:4px">${list.map(([i, f, , , u]) => `<div><img style="width:100%;display:block" src="${u}">${i}: ${f[2].toFixed(4)}</div>`).join('')}`);
+  await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${process.env.COLS ?? 3},1fr);gap:4px">${list.map(([i, f, , , u]) => `<div>${cut(u)}${i}: ${f[2].toFixed(4)}</div>`).join('')}`);
   await s.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 90, fullPage: true }); console.log(`${out}/${name}.jpg`);
 } catch (e) { console.log('ERROR', String(e.stack).slice(0, 900)); } finally { console.log(errors.size ? [...errors].join('\n') : 'no errors'); await b.close(); }

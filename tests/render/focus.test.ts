@@ -43,6 +43,16 @@ describe('what is in focus', () => {
     expect(out.x).toBeLessThan(3); expect(out.y).toBeGreaterThan(6); expect(out.z).toBeLessThan(0.6 * show); expect(out.z).toBeGreaterThan(0);
   });
 
+  it('goes, by and by, where the card does not keep up with it, and is tried again with another quality', () => {
+    const f = new Focus(), c = camera(4, 1, 7), out = run(f, c, subject(), 1, new THREE.Vector3()), all = out.z, weigh = (ms: number, seconds: number): void => { for (let i = 0; i < seconds * 60; i++) f.weigh(ms, 16.7, 1 / 60); };
+    weigh(12, 60); weigh(300, 0.1); weigh(-1, 5); expect(f.update(c, subject(), 1 / 60, out).z).toBe(all); // (room enough; one picture that took long; a card that tells nothing)
+    weigh(22, 6); let before = out.z;
+    expect(f.update(c, subject(), 1 / 60, out).z).toBeGreaterThan(0.8 * all);
+    for (let i = 0; i < 40; i++) { const z = f.update(c, subject(), 1 / 60, out).z; expect(z).toBeLessThanOrEqual(before); before = z; }
+    expect(before).toBe(0);
+    f.retry(); expect(run(f, c, subject(), 1, out).z).toBe(all);
+  });
+
   it('stands still in a pause, and says no number that is none', () => {
     const f = new Focus(), c = camera(0, 0.4, 1), out = run(f, c, subject(), 1, new THREE.Vector3()), was = out.toArray();
     f.update(c, subject(), 0, out); expect(out.toArray()).toEqual(was); expect(out.x).toBeGreaterThan(0); expect(out.toArray().every(Number.isFinite)).toBe(true);
