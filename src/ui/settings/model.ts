@@ -128,7 +128,7 @@ export const SECTIONS: readonly SectionSpec[] = [
       },
       {
         kind: 'toggle', id: 'reflections', label: 'Reflections in wet roads',
-        hint: 'High mirrors cars and lights, Mid the lights. Low only the sky.',
+        hint: 'High mirrors cars and lights, and the world in the paint of cars. Mid the lights. Low only the sky.',
         get: (s) => s.graphics.reflections,
         patch: (on) => ({ graphics: { reflections: on } }),
       },

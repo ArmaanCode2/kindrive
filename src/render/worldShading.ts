@@ -47,7 +47,7 @@ export const BEAM = { edge: 0.046, kink: 0.27, rise: 0.17, spill: 0.1 } as const
  * So that the paint shines as it does under an open sky: what stands there is taken to be about as bright as the sky it hides (`lift`, so many times brighter at most), a part of the sky shines through it (`sky`),
  * it stands out from what is round it by so much more (`crisp`), and this much of the line of light along the shoulder goes where it stands (`shoulder`).
  */
-export const LIVE = { size: 256, woods: 22, line: 0.5, near: 12, far: 26, lift: 1, most: 2.8, sky: 0.3, crisp: 1, shoulder: 0.4 } as const;
+export const LIVE = { size: 256, woods: 22, line: 0.5, near: 12, far: 26, lift: 1.08, most: 3.6, sky: 0.38, crisp: 1, shoulder: 0.3 } as const;
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
