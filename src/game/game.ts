@@ -60,6 +60,7 @@ import { PlayerCarView } from '../render/playerCarView';
 import type { Plates } from '../render/plates';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
+import type { FarShadows } from '../render/farShadows';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, smallPlantsSeen, type RenderContext } from '../render/scene';
 import { fogOver, lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
@@ -677,6 +678,22 @@ export class Game {
       await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
       this.plates = plates;
     });
+    this.needFarShadows();
+  }
+
+  /** The sun's shadows far ahead (Mid and High), once their file is here. */
+  private farShadows: FarShadows | null = null;
+  private farComing = false;
+  private scaleCap = 1;
+  private needFarShadows(): void {
+    const on = this.tier.shadowMapSize > 0;
+    this.farShadows?.setLevel(this.tier.name, on);
+    if (this.farShadows || this.farComing || !on || this.tier.name === 'low') return;
+    this.farComing = true;
+    void bring(() => import('../render/farShadows'), ASK_AGAIN_MS).then((m) => {
+      this.farShadows = new m.FarShadows(this.ctx, this.chunks, this.trafficView, [...this.landmarks.meshes, ...this.gate.meshes]);
+      this.farShadows.setLevel(this.tier.name, this.tier.shadowMapSize > 0);
+    });
   }
 
   get mode(): GameMode { return this.modeName; }
@@ -1258,6 +1275,7 @@ export class Game {
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
+    this.needFarShadows();
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
     this.chunks.setNearDetail(this.tier.name !== 'low');
@@ -1394,6 +1412,7 @@ export class Game {
 
   /** Settings: the highest render scale the governor may use (0.5..1). */
   setRenderScaleCap(cap: number): void {
+    this.scaleCap = cap;
     this.governor.setScaleCap(cap);
     this.resize(this.viewport.width, this.viewport.height);
   }
@@ -2429,11 +2448,13 @@ export class Game {
     this.landmarks.setLamps(l.lamps);
     this.gate.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
-    this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
+    this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog, this.ctx.far);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
+    // (Medium spares nothing before its picture gets coarser: there that is the sign.)
+    this.farShadows?.update(l, camera, this.sunward, road, this.pos.z + this.originZ, this.originZ, this.governor.spared >= 1 || this.governor.scale < Math.min(this.tier.renderScale, this.scaleCap) - 0.01);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     // (It goes and comes by degrees when the frame rate asks for it: nobody shall see it switched.)

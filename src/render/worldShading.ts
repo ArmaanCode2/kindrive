@@ -63,7 +63,7 @@ export const GROUND_SCALES = { puddles: 0.013, patches: 1 / 40, asphalt: 0.009, 
 const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v.toFixed(4)])) as Record<keyof typeof GROUND_SCALES, string>;
 /** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
 /** The square round the car in which the sun throws shadows: half its side, and from where to where along the light, metres. */
-export const SUN_BOX = { half: 22, near: 1, far: 200 } as const;
+export const SUN_BOX = { half: 22, near: 1, far: 640 } as const;
 /** Over this share of the square they fade out toward its rim. */
 export const SUN_RIM = 0.07;
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
@@ -123,6 +123,8 @@ export const WORLD = {
   kdTubes: { value: 0 }, kdDecks: { value: 0 }, kdTube: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdDeck: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdTubeColor: v3(),
   /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
   kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
+  /** The sun's shadows far ahead (farShadows.ts): the nearer map and the wide one, the way from the world into each; how much of a shadow each draws (0: there is none) and how wide one of its pixels is, metres. */
+  kdFarMap: { value: null as THREE.Texture | null }, kdWideMap: { value: null as THREE.Texture | null }, kdFarAt: { value: new THREE.Matrix4() }, kdWideAt: { value: new THREE.Matrix4() }, kdFarOn: { value: new THREE.Vector4(0, 0, 1, 1) }, kdFarCars: { value: 0 },
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 }, kdSmear: { value: 1 },
   /** Rain on the cars (paintDrops.ts). */
   ...DROPS,
@@ -211,6 +213,49 @@ float kdBurnsAt( float z ) {
 }
 `;
 
+/** Over this share of a far map its shadows fade out toward its rim. */
+const FAR_RIM = 0.05;
+/** kdMapped( p, low ): how much of the sun's shadow the far maps draw at the world point p; what is drawn there as a sheet as well goes by as much. `low`: cars, bushes and stones are in the nearer map only. */
+export const FAR_PARS = /* glsl */`
+#ifdef USE_SHADOWMAP
+uniform mat4 kdFarAt, kdWideAt;
+uniform vec4 kdFarOn;
+float kdInMap( vec3 c ) { vec3 r = min( c, 1.0 - c ); return smoothstep( 0.0, ${FAR_RIM.toFixed(2)}, min( min( r.x, r.y ), r.z * 4.0 ) ); }
+float kdMapped( vec3 p, bool low ) {
+	float share = kdFarOn.x > 0.0 ? kdFarOn.x * kdInMap( ( kdFarAt * vec4( p, 1.0 ) ).xyz ) : 0.0;
+	return low || kdFarOn.y <= 0.0 ? share : max( share, kdFarOn.y * kdInMap( ( kdWideAt * vec4( p, 1.0 ) ).xyz ) );
+}
+#endif
+`;
+/**
+ * kdFarSun( p, n, high ): how much of the sun gets past what stands far off, at the world point p of a surface that faces n. `high`: only what stands more than so many metres before it, along the light, is asked for.
+ * A pixel of the picture covers a long piece of the road far ahead: the four looks are spread over it, or thin shadows would crawl there. All of them lie on the surface itself, so none needs a margin of its own.
+ */
+const FAR_SHADOW = /* glsl */`${FAR_PARS}
+#ifdef USE_SHADOWMAP
+uniform sampler2DShadow kdFarMap, kdWideMap;
+float kdFarLooks( sampler2DShadow map, vec3 c, vec3 a, vec3 b ) {
+	return 0.25 * ( textureLod( map, c - 1.5 * a + b, 0.0 ) + textureLod( map, c - 0.5 * a - b, 0.0 ) + textureLod( map, c + 0.5 * a + b, 0.0 ) + textureLod( map, c + 1.5 * a - b, 0.0 ) );
+}
+float kdFarSun( vec3 p, vec3 n, float high ) {
+	if ( kdFarOn.x + kdFarOn.y <= 0.0 ) return 1.0;
+	vec3 look = p - cameraPosition;
+	float t = length( look ), down = dot( look, n ), lit = 1.0;
+	vec3 along = look - n * down;
+	along *= inversesqrt( max( dot( along, along ), 0.0001 ) );
+	vec3 beside = cross( n, along ), from = p + kdSunDir * high, c = ( kdFarAt * vec4( from, 1.0 ) ).xyz;
+	float wide = 0.25 * t * kdPixel, far = min( wide * t / max( abs( down ), 0.02 * t + 0.01 ), 2.0 ), within = kdFarOn.x > 0.0 ? kdInMap( c ) : 0.0;
+	if ( within < 1.0 && kdFarOn.y > 0.0 ) {
+		vec3 d = ( kdWideAt * vec4( from, 1.0 ) ).xyz;
+		float share = kdFarOn.y * kdInMap( d );
+		if ( share > 0.0 ) lit = mix( 1.0, kdFarLooks( kdWideMap, d, mat3( kdWideAt ) * along * max( far, 0.9 * kdFarOn.w ), mat3( kdWideAt ) * beside * max( wide, 0.9 * kdFarOn.w ) ), share );
+	}
+	if ( within > 0.0 ) lit = mix( lit, mix( 1.0, kdFarLooks( kdFarMap, c, mat3( kdFarAt ) * along * max( far, 0.9 * kdFarOn.z ), mat3( kdFarAt ) * beside * max( wide, 0.9 * kdFarOn.z ) ), kdFarOn.x ), within );
+	return lit;
+}
+#endif
+`;
+
 /** The world's light as shader functions: kdSkyAt, kdLampAt, kdHeadAt; and kdInAir, the air in between. */
 export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir, kdMist;
@@ -253,7 +298,7 @@ varying vec3 vKdDamage;
 varying vec2 vKdPane;
 #endif
 
-${SUN_GLOW}${AIR_LIGHT}${AIR_READ}${TUBE_LIGHT}
+${SUN_GLOW}${AIR_LIGHT}${AIR_READ}${TUBE_LIGHT}${FAR_SHADOW}
 /** A colour c at the world point p as it looks from here: \`air\` in front of it, \`far\` 0..1 by the distance alone, and mist that lies on the low ground. */
 vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	vec3 w = p - cameraPosition;
@@ -294,8 +339,8 @@ vec3 kdSkyAt( vec3 d ) {
 	c = mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
 	return kdCover > 0.0 ? mix( c, kdTubeSeen( d ), kdCover ) : c;
 }
+float kdInSun = 1.0; // how much of the sun gets past whatever stands between (kdCarShadow, kdSunShadow, kdFarSun)
 #ifdef KD_PAINT
-float kdInSun = 1.0; // how much of the sun gets past whatever stands between (kdCarShadow)
 float kdUnder = 1.0; // the same just above the roof: 0 under a bridge, on every side of the car
 /** How much of its surroundings a car mirrors where it lies in a shadow: the less the more sun there is to be shaded from (none in a tunnel, little in rain and by the moon). */
 float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdUnder ) * kdSunShare * min( kdSun.g, 1.0 ); }
@@ -433,23 +478,29 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	const float across = ${(1 / (2 * SUN_BOX.half)).toFixed(6)}, up = ${(1 / (SUN_BOX.far - SUN_BOX.near)).toFixed(6)};
 	vec3 c = coord.xyz / coord.w;
 	vec2 rim = min( c.xy, 1.0 - c.xy );
-	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
-	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
-	if ( vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is not in the map: cars on it would throw their shadows into the valley)
+	float shown = c.z > 1.0 ? 0.0 : smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) ), beyond = 1.0;
+	// (Beyond the rim of this map the far ones go on.)
+	#ifdef KD_ROAD
+	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 );
+	#else
+	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, inverseTransformDirection( normalize( vNormal ), viewMatrix ), 0.1 );
+	#endif
+	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
+	if ( kdFarOn.x <= 0.0 && vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is in the maps only where there are far ones: without it the cars on it would throw their shadows into the valley)
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
 	${times(5, (i) => `found += 1.0 - textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across ), c.z ), 0.0 );`)}
-	if ( found <= 0.0 ) return 1.0; // most of the road
+	if ( found <= 0.0 ) return kdInSun = mix( beyond, 1.0, shown ); // most of the road
 	${times(5, (i) => `at = c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across );
 	height += 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
 	height += 0.2 * found;
 	float wide = max( min( 0.02 + 0.085 * height / found, 0.42 ) * across, 1.2 / size.x ), lit = 0.0;
 	// (Medium, with the smaller map, looks at half as many places: one of its pixels is twice as wide.)
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	if ( size.x < 1500.0 ) return mix( 1.0, lit / 6.0, shown );
+	if ( size.x < 1500.0 ) return kdInSun = mix( beyond, mix( 1.0, lit / 6.0, strength ), shown );
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	return mix( 1.0, lit / 12.0, shown );
+	return kdInSun = mix( beyond, mix( 1.0, lit / 12.0, strength ), shown );
 }
 #define getShadow kdSunShadow
 #endif
@@ -467,8 +518,7 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	const float across = ${(1 / (2 * SUN_BOX.half)).toFixed(6)}, up = ${(1 / (SUN_BOX.far - SUN_BOX.near)).toFixed(6)};
 	vec3 c = coord.xyz / coord.w;
 	vec2 rim = min( c.xy, 1.0 - c.xy );
-	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
-	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
+	float shown = c.z > 1.0 ? 0.0 : smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) ), beyond = 1.0, over_ = 1.0;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, high = c.z + bias - up, lit = 0.0;
 	// (Above the roof, where the car itself is not in the way. Lorries are taller.)
 	#ifdef KD_SPIN
@@ -476,17 +526,29 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	#else
 	const float roof = 2.1;
 	#endif
-	vec4 over = directionalShadowMatrix[ 0 ] * vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 );
+	vec4 over = vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 );
+	if ( shown < 1.0 ) { beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 1.0 ); over_ = kdFarSun( over.xyz, vec3( 0.0, 1.0, 0.0 ), 0.2 ); }
+	kdUnder = over_;
+	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
+	over = directionalShadowMatrix[ 0 ] * over;
 	over.xyz /= over.w;
 	vec2 aside = vogelDiskSample( 1, 2, phi ) * ( 0.4 * across );
-	kdUnder = mix( 1.0, 0.5 * ( textureLod( map, vec3( over.xy + aside, over.z ), 0.0 ) + textureLod( map, vec3( over.xy - aside, over.z ), 0.0 ) ), shown );
+	kdUnder = mix( over_, mix( 1.0, 0.5 * ( textureLod( map, vec3( over.xy + aside, over.z ), 0.0 ) + textureLod( map, vec3( over.xy - aside, over.z ), 0.0 ) ), strength ), shown );
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
-	if ( lit > 3.99 ) return 1.0; // most of a car: nothing stands over it
+	if ( lit > 3.99 ) return kdInSun = mix( beyond, 1.0, shown ); // most of a car: nothing stands over it
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
-	return kdInSun = mix( 1.0, lit * 0.125, shown );
+	return kdInSun = mix( beyond, mix( 1.0, lit * 0.125, strength ), shown );
 }
 #define getShadow kdCarShadow
 #endif
+`;
+
+/** What else the shadows of the far maps fall on, and how far before it a thing has to stand to throw one there, metres: a tree is drawn in more detail than it throws its shadow with. */
+const FAR_LIFT: Partial<Record<SurfaceKind, number>> = { prop: 0.2, plant: 0.8, leaf: 1.2, town: 0.4, works: 0.3 };
+const farOn = (kind: SurfaceKind): string => FAR_LIFT[kind] === undefined ? '' : /* glsl */`
+	#ifdef USE_SHADOWMAP
+	reflectedLight.directDiffuse *= kdInSun = kdFarSun( vKdWorld, inverseTransformDirection( normal, viewMatrix ), ${FAR_LIFT[kind].toFixed(2)} );
+	#endif
 `;
 
 const VERTEX_PARS = /* glsl */`
@@ -809,11 +871,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#endif
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
 	float kdHeight = KD_HEIGHT;
-	#ifdef KD_PAINT
 	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare * kdInSun );
-	#else
-	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
-	#endif
 	vec3 kdLocal = vec3( 0.0 );
 	// (By day none burns. From where each lamp shines is worked out for cars alone, which one sees move through its light.)
 	#ifdef KD_PAINT
@@ -1324,7 +1382,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <color_fragment>', paint ? (skin ? `${SKIN_STEPS}\tdiffuseColor.rgb *= kdPictured( vColor.rgb, 1.0 - 0.7 * vKdFinish.z );` : `${coat ? FLAKE_STEPS : ''}diffuseColor.rgb *= vColor.rgb;`) : '#include <color_fragment>')
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
       .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) + CAR_SHADOW : '#include <shadowmap_pars_fragment>')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky;')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${farOn(kind)}\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky;`)
       .replace('#include <normal_fragment_begin>', paint ? `${DROPS_STEPS}${PAINT_SHADOW}${PAINT_NORMAL}\n${skin || coat ? GLOSS_NORMAL : ''}${FRAGMENT_COLOR}` : `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}${skin ? SKIN_NORMAL : ''}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
