@@ -168,6 +168,13 @@ describe('Governor', () => {
     g.setTier(TIERS.high); expect(g.spared).toBe(0);
   });
 
+  it('a new run tries again what was spared where no timer of the card would ever say that there is time for it', () => {
+    for (const timed of [true, false]) {
+      const g = new Governor(TIERS.high, timed); feed(g, 200, 1000 / 30, 30); const was = g.spared; expect(was).toBeGreaterThan(0);
+      g.newRun(); expect(g.spared).toBe(timed ? was : 0);
+    }
+  });
+
   it('without reflections there is no live picture to spare', () => {
     const plain = { ...TIERS.high, reflection: 'off' as const }, g = new Governor(plain, true);
     feed(g, 400, 1000 / 60, 20);

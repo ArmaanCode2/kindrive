@@ -27,7 +27,9 @@ const FACES: readonly (readonly [readonly [number, number, number], readonly [nu
 ];
 /** Whose turn it is, one after the other: beside the road everything passes quickly, ahead and behind it hardly moves, and overhead there is seldom anything. */
 const TURNS: readonly number[] = [0, 1, 4, 0, 1, 5, 0, 1, 2];
-const DRAWN = 5;
+const DRAWN = 5, DOWN = 3;
+/** Within so many pictures the plants of a new piece of the road are there. */
+const PLANTS_COME = 20;
 /** The place it is drawn from is so far over the middle of the car's body, metres. */
 const UP = 0.35;
 /** Plants are drawn up to here; over the last part of the way they grow out of the ground. The list is made anew after so many metres. */
@@ -96,6 +98,9 @@ export class LiveMirror {
   private on = false;
   private last = 0;
   private chosenAt = Number.NaN;
+  /** How often pieces of the road had been built when it was looked at last, and in how many pictures the list of plants is made once more for that. */
+  private pieces = -1;
+  private again = 0;
   private turn = 0;
   /** Faces to be drawn yet before it may be shown. */
   private missing = DRAWN;
@@ -168,7 +173,7 @@ export class LiveMirror {
     this.p.y += UP;
     const cut = this.p.distanceToSquared(this.mid) > CUT * CUT;
     this.mid.copy(this.p);
-    if (this.on || this.target) {
+    if (this.on) { // (while it goes the last one will do)
       this.target ??= new THREE.WebGLCubeRenderTarget(LIVE.size, {
         type: THREE.HalfFloatType, format: THREE.RGBAFormat, colorSpace: THREE.LinearSRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false,
       });
@@ -182,6 +187,7 @@ export class LiveMirror {
       this.draw(this.target, this.missing > 0 && this.strength > 0 ? DRAWN : this.perPicture, far);
       u.kdLive.value = this.target.texture;
     }
+    u.kdLiveFrom.value[DOWN].copy(this.p); // (nothing is in that one, from wherever it is seen)
     if (this.missing > 0) return;
     this.strength += Math.min(step, Math.max(-step, to - this.strength));
     u.kdLiveMid.value.set(this.p.x, this.p.y, this.p.z, this.strength);
@@ -225,7 +231,9 @@ export class LiveMirror {
 
   /** The plants near by, into the lists of their kinds. */
   private choosePlants(): void {
-    const { x, z } = this.p;
+    const { x, z } = this.p, built = this.houses.instanceMatrix.version;
+    // (Another piece of the road, or another road with the next run: its plants come after its houses.)
+    if (built !== this.pieces) { this.pieces = built; this.again = PLANTS_COME; this.chosenAt = Number.NaN; } else if (this.again > 0 && --this.again === 0) this.chosenAt = Number.NaN;
     if (Math.abs(z - this.chosenAt) < CHOOSE_EVERY) return;
     this.chosenAt = z;
     for (const { from, mesh } of this.plants) {

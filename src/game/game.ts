@@ -1234,6 +1234,7 @@ export class Game {
 
   /** A new run starts: the moment for what can stall a frame. */
   private settleTier(): void {
+    this.governor.newRun();
     this.raiseTierIfCalm();
     if (this.tierOwesShaders) this.applyTierWith(this.tier.name, this.tierSource, true);
   }
@@ -1943,7 +1944,7 @@ export class Game {
     this.governor.driving = !paused && this.focusSpeed >= DRIVING_SPEED;
     // (The blur of a finish costs a little, for a few seconds: no reason to draw less. What the menu has out of focus is none either, or the drive after it would start with a coarser picture; but
     // there is room for more with it, if there is without. Where the card does not keep up with it, it goes itself.)
-    const blurs = this.picture.focus.z > 0, timed = this.gpuTimer.available, time = 1000 / this.governor.targetFps, most = blurs ? 0.8 * time : Infinity;
+    const blurs = this.picture.blurs, timed = this.gpuTimer.available, time = 1000 / this.governor.targetFps, most = blurs ? 0.8 * time : Infinity;
     // (Pictures have to come late, and because of the card: one that idles takes long over each and is in time all the same.)
     if (blurs) this.focus.weigh(Math.min(intervalMs / 1.3, timed ? this.gpuTimer.lastMs : Infinity), time, intervalMs / 1000);
     if (this.fixedInternalHeight === null && !this.finish.on && this.governor.sample(now, timed ? intervalMs : Math.min(intervalMs, most), Math.min(workMs, most))) {

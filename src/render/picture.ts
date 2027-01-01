@@ -252,6 +252,9 @@ export class Picture {
     this.renderer.setRenderTarget(before);
   }
 
+  /** Something is out of focus in this picture. */
+  get blurs(): boolean { return this.field !== null && this.focus.z > 0; }
+
   /** What blurs the things that are not in focus: its file comes with the first level that has such a picture (game.ts), with its shaders made. */
   takeField(field: DepthOfField): void { this.field = field; }
 

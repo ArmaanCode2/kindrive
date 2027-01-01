@@ -90,6 +90,9 @@ ${SKIN_STEPS}	own = kdPictured( vTint, 1.0 - 0.7 * vLook.z );
 	float grain = 1.0;
 	vec2 flat_ = vFace.y > max( vFace.x, vFace.z ) ? vStuff.xz : vFace.x > vFace.z ? vStuff.zy : vStuff.xy;
 	vec2 along = dFdx( vStuff.xz + vStuff.yy ), down = dFdy( vStuff.xz + vStuff.yy );
+	#ifdef KD_SKIN
+	if ( kdHole ) discard;
+	#endif
 	if ( kdFine > 0.0 ) {
 		float soft = ( 1.0 - vLook.x ) * ( 1.0 - vCoat * vCoat );
 		vec3 skin = textureGrad( kdNoise, flat_ * 13.0, along * 13.0, down * 13.0 ).rgb, worn = textureGrad( kdNoise, flat_ * 0.9 + 0.3, along, down ).rgb;

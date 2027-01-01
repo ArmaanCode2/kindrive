@@ -11,7 +11,7 @@ import { PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, type Level } from '../../src/render/playerModels';
 import { buildKit } from '../../src/render/policeKit';
 import { mapOf, placesOf, SIDES, type Maps } from '../../src/render/policePaint';
-import { DENT, patchSurface } from '../../src/render/worldShading';
+import { DENT, patchSurface, setRichShaders } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
 import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
@@ -79,6 +79,7 @@ describe('the plate itself', () => {
     return shader;
   };
   it('is paint like the car it is on, with every addition in its place', () => {
+    const high = plateMaterial(null), plain = high.customProgramCacheKey(); setRichShaders(true); try { expect(high.customProgramCacheKey()).not.toBe(plain); } finally { setRichShaders(false); high.dispose(); }
     const m = plateMaterial(null), { vertexShader: v, fragmentShader: s, uniforms } = compiled(m);
     const order = ['attribute vec4 plateState', 'vKdAcross = normalMatrix', 'transformed.z += plateState.z', '#include <project_vertex>'].map((x) => v.indexOf(x));
     expect(order.every((x) => x > 0)).toBe(true); expect([...order].sort((a, b) => a - b)).toEqual(order);

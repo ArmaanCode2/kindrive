@@ -2,7 +2,7 @@
 // (whatever stands in front of it is dark there) and drawn out away from the sun in two steps, a short one and a long
 // one: 8 samples each look like 64. The idea is from GPU Gems 3, chapter 13. The passes run only while the sun is in or
 // near the picture.
-// And the flare of a wide lens: a thin line of light across the picture through the sun. How much of the sun's disc is to be seen is asked in the picture itself, at three corners only: a truck, a tree or a post
+// And the flare of a wide lens: a thin line of light across the picture through the sun. How much of the sun's disc is to be seen is asked in the picture itself, in a dozen places and at the three corners of the triangle only: a truck, a tree or a post
 // before it takes the flare away.
 import * as THREE from 'three';
 import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';

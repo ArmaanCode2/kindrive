@@ -140,6 +140,8 @@ export class DepthOfField {
   private filled: THREE.WebGLRenderTarget | null = null;
   /** The finished picture of the world without its depth and its many samples, to draw over (as in depthShade.ts). */
   private over: THREE.WebGLRenderTarget | null = null;
+  /** All of them but that last one. */
+  private own: readonly THREE.WebGLRenderTarget[] = [];
   private frame: WebGLFramebuffer | null = null;
   private of: THREE.Texture | null = null;
   private readonly scene = new THREE.Scene();
@@ -194,6 +196,7 @@ export class DepthOfField {
     this.wider = target(this.tiles.width, this.tiles.height, 1, THREE.RedFormat);
     this.layers = target(w, h, 2);
     this.filled = target(w, h, 2);
+    this.own = [this.small, this.tiles, this.wider, this.layers, this.filled];
     const gl = r.getContext(), frame = (this.frame = gl.createFramebuffer()), before = r.getRenderTarget();
     this.over = new THREE.WebGLRenderTarget(world.width, world.height, { depthBuffer: false });
     (r as unknown as { setRenderTargetFramebuffer(target: THREE.WebGLRenderTarget, frame: WebGLFramebuffer | null): void }).setRenderTargetFramebuffer(this.over, frame);
@@ -217,7 +220,7 @@ export class DepthOfField {
     const r = this.renderer, u = this.uniforms, before = r.getRenderTarget(), corner = width === 1, clears = r.autoClear;
     this.keepDepth(world, width, height);
     r.autoClear = false;
-    for (const t of [small, tiles, wider, layers, filled]) { t.scissorTest = corner; if (corner) t.scissor.set(0, 0, 1, 1); }
+    for (const t of this.own) { t.scissorTest = corner; if (corner) t.scissor.set(0, 0, 1, 1); }
     u.tDepth.value = world.depthTexture;
     u.tWorld.value = world.texture;
     u.uUsed.value.copy(used);
@@ -262,7 +265,8 @@ export class DepthOfField {
 
   /** Gives the memory back. */
   release(): void {
-    for (const t of [this.small, this.tiles, this.wider, this.layers, this.filled]) t?.dispose();
+    for (const t of this.own) t.dispose();
+    this.own = [];
     if (this.frame) this.renderer.getContext().deleteFramebuffer(this.frame);
     this.small = this.tiles = this.wider = this.layers = this.filled = this.over = this.frame = this.of = null;
     const u = this.uniforms;

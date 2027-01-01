@@ -86,7 +86,8 @@ describe('the far maps', () => {
     picture(0, 12); expect(lower.value).toBe(1);
     // (Land is measured from the road beside it: the same hill is as high from wherever it is seen.)
     const hills = [...own.values()].find((u) => u.kdHeights)!, high = (z: number) => { const i = (z - hills.kdHeightsFrom.value) / 50; return (hills.kdHeights.value as Float32Array)[i]; };
-    expect(high(200)).toBeCloseTo(road.elevation(200), 4); picture(333); expect(high(200)).toBeCloseTo(road.elevation(200), 4);
+    picture(0, 12); road.reseed(4711); picture(0, 12); expect(high(200)).toBeCloseTo(road.elevation(200), 4); // (another run from the same place, on another road)
+    picture(333); expect(high(200)).toBeCloseTo(road.elevation(200), 4);
   });
   it('a picture that is drawn before a run begins makes their shaders, and is not taken for one of the sun', () => {
     const { ctx, far } = setup(), pass = ctx.renderer.shadowMap as unknown as { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }; far.setLevel('high', true);

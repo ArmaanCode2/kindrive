@@ -111,16 +111,16 @@ export class FarShadows {
   private sinceWide = 0;
   private due = 0;
   private spared = false;
-  /** Every shader of the maps has been made: with the first picture there is, which is one that nobody sees (warmCrashEffects, before a run begins). */
+  /** Every shader of the maps has been made: with the first picture there is. At the start of the page that is one that nobody sees (warmCrashEffects); who goes to High by hand later waits for every shader anyway. */
   private warm = false;
   private here = 0;
   /** How high a house is in the maps, as a share of what it is. */
   private readonly lower = { value: 1 };
   private readonly heights = { value: new Float32Array(HEIGHTS.points) };
   private readonly heightsFrom = { value: 0 };
-  /** Where those begin, metres from the beginning of the road, and which road it is. */
+  /** Where those begin, metres from the beginning of the road, and which road it is (there is one Road, and a new run gives it another seed). */
   private measured = Number.NaN;
-  private road: Road | null = null;
+  private seed = Number.NaN;
   /** How often pieces of the road had been built when it was looked at last. */
   private built = -1;
   private readonly houses: THREE.InstancedMesh;
@@ -235,9 +235,9 @@ export class FarShadows {
   private measure(road: Road, z: number): void {
     const { step, points, behind } = HEIGHTS, from = Math.floor((z - behind) / step) * step;
     this.heightsFrom.value = from - this.originZ;
-    if (from === this.measured && road === this.road) return;
+    if (from === this.measured && road.seed === this.seed) return;
     this.measured = from;
-    this.road = road;
+    this.seed = road.seed;
     for (let i = 0; i < points; i++) this.heights.value[i] = road.elevation(from + i * step);
   }
 

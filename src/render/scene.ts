@@ -5,7 +5,7 @@ import { fogEnds, type Light } from './atmosphere';
 import type { Tier } from './quality';
 import { Sky } from './sky';
 import { setFogColor } from './tone';
-import { SUN_BOX } from './worldShading';
+import { SUN_BOX, THROWN_FROM } from './worldShading';
 
 /** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
 export const DECOR_LAYER = 1;
@@ -77,7 +77,7 @@ const SHADOW_LOW = 0.05, SHADOW_FULL = 0.14, LONG_LOW = 0.01, LONG_FULL = 0.05;
  * With the far maps a low sun throws its shadows as if it stood this high (the sine of it): not three times as long as a thing is high, and no longer. As long as they really are,
  * every hill and every house would take the evening's light off the whole road, and what comes into sight far ahead would darken the land before our car all at once.
  */
-export const THROWN_FROM = 0.34;
+export { THROWN_FROM };
 /** So much of a low sun gets through them all the same: where a mountain or a street of houses takes it off the whole road, some of the hour's colour is left. */
 const LOW_THROUGH = 0.2;
 /** The way the shadows come from, for the light and how much of the far maps there is. */

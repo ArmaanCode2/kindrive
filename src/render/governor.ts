@@ -89,6 +89,9 @@ export class Governor {
     }
   }
 
+  /** A new run begins. Without GPU timing nothing ever says that there is time again: what was spared after some slow seconds is tried once more now. */
+  newRun(): void { if (!this.gpuTiming) this.spared = 0; }
+
   /**
    * The player's render-scale cap (0.5..1). The adapted scale is kept, clamped under a lower cap. A
    * raised cap lifts the scale only when the old cap was what held it (without GPU timing the governor
