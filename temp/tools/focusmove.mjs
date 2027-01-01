@@ -22,7 +22,14 @@ try {
     await p.evaluate(() => __app.solo()); await p.waitForTimeout(2500);
     await p.evaluate(([z, view]) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05), v = 32; g.rig.setMode(view); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.58, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: v * Math.sin(2 * turn), vy: 0, vz: v * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, [Number(process.env.AT ?? 900), process.env.VIEW ?? 'chase']); await p.waitForTimeout(500);
     list = await p.evaluate(async () => { __game.debugCrash(); return __steps(132, 1000 / 60, (i) => i % 12 === 0); });
-  } else list = await p.evaluate(async () => __steps(24, 1000 / 30, (i) => i > 11));
+  } else {
+    // (How restless it is: what a pixel does that is not a steady change, in 1/255, all sharp and as it is; the blur may not be more so than the sharp picture.)
+    const keep = (sharp) => p.evaluate(async (sharp) => { const f = __game.picture, r = f.field.render; if (sharp) f.field.render = () => {}; const l = await __steps(24, 1000 / 30, (i) => i > 11); f.field.render = r; return l; }, sharp);
+    const restless = (l) => p.evaluate(async (urls) => { const px = []; for (const u of urls) { const i = new Image(); i.src = u; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), x = c.getContext('2d'); x.drawImage(i, 0, 0); px.push(x.getImageData(0, 0, i.width, i.height).data); }
+      let sum = 0, n = 0, most = 0; for (let k = 1; k + 1 < px.length; k++) for (let j = 0; j < px[k].length; j += 4) { const d = Math.abs(px[k - 1][j + 1] - 2 * px[k][j + 1] + px[k + 1][j + 1]); sum += d; n++; if (d > 24) most++; } return [sum / n, most / n * 100]; }, l.map((x) => x[4]));
+    const sharp = await keep(true); list = await keep(false);
+    for (const [k, l] of [['sharp', sharp], ['blurred', list]]) { const [a, b] = await restless(l); console.log(k.padEnd(8), `restless ${a.toFixed(3)} of 255, ${b.toFixed(3)} % of the pixels jump`); }
+  }
   for (const [i, f, showing, arriving] of list) console.log(String(i).padStart(3), f.map((x) => x.toFixed(4)).join(' '), showing ? 'on show' : arriving ? 'on the way' : '');
   const s = await p.context().newPage(); await s.setViewportSize({ width: 1920, height: 200 });
   await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${process.env.COLS ?? 3},1fr);gap:4px">${list.map(([i, f, , , u]) => `<div><img style="width:100%;display:block" src="${u}">${i}: ${f[2].toFixed(4)}</div>`).join('')}`);

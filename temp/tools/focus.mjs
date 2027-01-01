@@ -1,5 +1,5 @@
 // What is sharp and what is not (depthOfField.ts), and light through skin: moments of the menu, of a lobby and of a crash, each frozen and drawn once as it is and once with OFF='js' done (its return value: what puts it back).
-// SCENES='[["name","clear-evening",{"at":6,"car":"brz","look":"jett","z":1200,"crash":[2,900],"cam":[...]}],...]'. `at`: seconds of the camera's way round the car; `z`: the car stands there; `crash`: which shot, and how many ms after it; `cam`: angle, height, distance, x, y, z, width in the car's axes instead.
+// SCENES='[["name","clear-evening",{"at":6,"car":"brz","look":"jett","z":1200,"crash":[2,900],"cam":[...]}],...]'. `at`: seconds of the camera's way round the car; `z`: the car stands there; `crash`: which shot, and how many ms after it; `cam`: angle, height, distance, x, y, z, width in the car's axes instead; `js`: done before the picture (the settings, the size); `size`: of the window.
 // BASE=http://127.0.0.1:5173 TIER=high SIZE=1600x900 COLS=2 UI=1 (the page's own elements too) node temp/tools/focus.mjs <name>: temp/tools/out/focus/<name>.jpg, and the numbers of READ='js' for each; ONE=1: each picture in a file of its own, in full size
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,8 @@ try {
   const shots = [];
   for (const [what, sky, o = {}] of JSON.parse(process.env.SCENES)) {
     const [weather, time] = sky.split('-');
+    if (o.size) await p.setViewportSize({ width: o.size[0], height: o.size[1] });
+    if (o.js) { await p.evaluate((js) => eval(`(async()=>{${js}})()`), o.js); await p.waitForTimeout(500); }
     await p.evaluate(({ o, weather, time }) => { const g = __game; __store.update({ driving: { car: o.car ?? 'brz', look: o.look ?? 'driver' } }); g.debugSky = { weather, time }; window.__at = o.at ?? null; window.__cam = o.cam ?? null; if (o.crash) { if (g.mode !== 'solo') __app.solo(); } else if (g.mode !== 'menu') g.showMenu(); }, { o, weather, time });
     await p.waitForFunction((car) => __game.carView.carId === car && !/Getting the road ready/.test(document.body.innerText) && __game.toMake.length === 0 && __game.carView.level === { high: 0, mid: 1, low: 2 }[__game.tier.name], o.car ?? 'brz').catch(() => errors.add(`${what}: the car did not come`));
     if (o.crash) {
