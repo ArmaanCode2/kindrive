@@ -16,6 +16,7 @@ import { ASPHALT_INNER, BARRIER_WALLS, CORNERS } from '../world/chunkGeometry';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
+import { FLESH_PARS, FLESH_VERTEX_PARS, fleshVertex } from './flesh';
 import { noiseTexture } from './noise';
 import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, DROPS_STEPS, onCar } from './paintDrops';
 import { FLAKE_PARS, FLAKE_STEPS, PAINT_MADE, PAINT_UNIFORMS, type PaintUniforms } from './paints';
@@ -88,6 +89,8 @@ export const WORLD = {
   kdMist: v3(),
   /** 1 on Mid and High: detail that Low does without. A number, not a second set of shaders: a lower level can come in the middle of a drive. */
   kdFine: { value: 0 },
+  /** 1 on Mid and High: light goes into skin (flesh.ts). */
+  kdFlesh: { value: 0 },
   /** Light in the air, in rain and fog at night: how much of it (0: none is worked out); and the street lamps round the camera, x y z and how much each counts. */
   kdAirLit: { value: 0 }, kdPosts: { value: Array.from({ length: LIT_POSTS }, () => new THREE.Vector4()) },
   /** Fog with a body (airVolume.ts): its picture, one pixel of the screen and half a cell, how many cells deep (0: there is none), and how much clearer the air is between its banks. */
@@ -847,6 +850,10 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
 	#endif
+	#ifdef KD_PERSON
+	if ( kdFlesh * vKdFlesh.x > 0.0 ) outgoingLight += kdOnSkin( diffuseColor.rgb, kdN, kdV, kdSunHere, reflectedLight.indirectDiffuse, kdHeight );
+	if ( kdFlesh > 1.5 ) outgoingLight = mix( vec3( 0.03, 0.05, 0.2 ), vec3( 0.5, vKdFlesh.y, 0.0 ), vKdFlesh.x ); // DEBUG
+	#endif
 	#ifdef KD_WORKS
 	outgoingLight += kdBurns > 0.0 ? vec3( 3.2, 2.75, 2.1 ) * kdBurns : vec3( 0.25, 1.0, 0.5 ) * - kdBurns;
 	if ( vKdBuilt.z > 5.5 ) outgoingLight = kdTubeColor * 0.3; // (the end of the built road: as dark as what is far off in here)
@@ -1259,8 +1266,8 @@ const SWAY = /* glsl */`
 `;
 
 /** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through; 'screen': the same, and it can break; 'faded': a car one can drive through, drawn with a share of its pixels left out, so that
- * only its outside shows. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. 'works': what is built in a tunnel or on a high bridge. */
-export type SurfaceKind = 'road' | 'decor' | 'works' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
+ * only its outside shows. 'person': a prop with skin (flesh.ts). 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. 'works': what is built in a tunnel or on a high bridge. */
+export type SurfaceKind = 'road' | 'decor' | 'works' | 'prop' | 'person' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
 
 /** A pixel at the edge of a triangle takes its direction from a place inside it. From outside, where the numbers run on, narrow edges of a mirror came out as rows of white dots. */
 const INNER_NORMAL = (chunk: string): string => { if (!chunk.includes('varying vec3 vNormal;')) throw new Error('three.js changed its normals'); return chunk.replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;'); };
@@ -1270,7 +1277,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   const defines: Record<string, string> = {};
   const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass' || kind === 'screen' || kind === 'faded';
   if (paint) defines.KD_PAINT = '';
-  else if (kind === 'prop' || kind === 'plant' || kind === 'leaf' || kind === 'town') defines.KD_PROP = '';
+  else if (kind === 'prop' || kind === 'person' || kind === 'plant' || kind === 'leaf' || kind === 'town') defines.KD_PROP = '';
   else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
   if (kind === 'paint' || kind === 'faded') defines.KD_STILL = '';
@@ -1280,6 +1287,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   if (kind === 'plant' || kind === 'leaf') defines.KD_SWAY = '';
   if (kind === 'leaf') defines.KD_LEAF = '';
   if (kind === 'town') defines.KD_TOWN = '';
+  if (kind === 'person') defines.KD_PERSON = '';
   defines.KD_AIR = '';
   // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
   defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : kind === 'works' ? 'clamp( vKdBuilt.y, 0.0, 8.0 )' : 'clamp( vKdWorld.y - kdRoadY, 0.0, 8.0 )';
@@ -1295,6 +1303,11 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
+    if (kind === 'person') {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${FLESH_VERTEX_PARS}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>\n#ifdef USE_INSTANCING${fleshVertex('mat3( instanceMatrix )')}#elif defined( USE_SKINNING )${fleshVertex('mat3( skinMatrix )')}#else\n\tvKdFlesh = flesh.xyy;\n#endif`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_pars_begin>', `${FLESH_PARS}\n#include <lights_pars_begin>`);
+    }
     if (kind === 'prop') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${REFLECT}`);
     if (kind === 'plant' || kind === 'leaf') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
@@ -1342,6 +1355,7 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdFireDir.value.set(l.fireX, l.fireY, l.fireZ);
   w.kdCloudDir.value.set(l.cloudX, l.cloudZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
+  w.kdFlesh.value = w.kdFine.value;
   w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(LAMP.light * l.lamps);
   w.kdDisc.value = l.disc;
   w.kdWet.value = wet < 0.02 ? 0 : wet;

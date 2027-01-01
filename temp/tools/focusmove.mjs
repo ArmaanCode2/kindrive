@@ -1,5 +1,5 @@
 // How the blur of the menu comes and goes: pictures in a row, with the numbers of the focus in each. node temp/tools/focusmove.mjs <name> ; BASE= TIER= SKY= CAR= VIEW=chase|cockpit
-// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat), still (the menu, pictures 1/30 s apart, and how restless they are; AT=metres: there)
+// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat; KEEP=first,step: which of its pictures; SHOT=number of the camera's), still (the menu, pictures 1/30 s apart, and how restless they are; AT=metres: there)
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/focus', name = process.argv[2] ?? 'move', what = process.env.WHAT ?? 'drive', [weather, time] = (process.env.SKY ?? 'clear-day').split('-'); mkdirSync(out, { recursive: true });
@@ -22,7 +22,7 @@ try {
   else if (what === 'crash') {
     await p.evaluate(() => __app.solo()); await p.waitForTimeout(2500);
     await place(Number(process.env.AT ?? 900), 32, process.env.VIEW ?? 'chase'); await p.waitForTimeout(500);
-    list = await p.evaluate(async () => { __game.debugCrash(); return __steps(132, 1000 / 60, (i) => i % 12 === 0); });
+    const [first, step] = (process.env.KEEP ?? '0,12').split(',').map(Number); list = await p.evaluate(async ([first, step, shot]) => { const c = __game.rig.crash, b = c.begin; if (shot !== null) c.begin = function (x, _s, v, i) { return b.call(this, x, shot, v, i); }; __game.debugCrash(); return __steps(first + 11 * step + 1, 1000 / 60, (i) => i >= first && (i - first) % step === 0); }, [first, step, process.env.SHOT ? Number(process.env.SHOT) : null]);
   } else {
     // (How restless it is: what a pixel does that is not a steady change, in 1/255, all sharp and as it is; the blur may not be more so than the sharp picture.)
     if (process.env.AT) { await place(Number(process.env.AT), 0); await p.waitForTimeout(2500); }

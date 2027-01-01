@@ -3,6 +3,7 @@
 // every bend, the street lamps sweep past at night, and chrome and glass mirror the sky ahead.
 import * as THREE from 'three';
 import type { CarId } from '../vehicle/cars';
+import { FLESH_VERTEX_PARS, fleshVertex, SEEPED } from './flesh';
 import { SKIN_PARS, SKIN_STEPS, SKIN_VERTEX, SKIN_VERTEX_PARS, skinOf } from './skins';
 import { PARS, WORLD } from './worldShading';
 
@@ -49,11 +50,24 @@ ${SKIN_VERTEX}
 	gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
 }`;
 
-const FRAGMENT = /* glsl */`
-uniform vec3 uInside, uSunIn, uEyeIn, uGlow;
+/** kdThroughGlass( at ): how much of a sun above the horizon gets to a place in the cabin, past roof, doors and back. */
+const INSIDE_PARS = /* glsl */`
+uniform vec3 uInside, uSunIn, uEyeIn;
 uniform mat3 uTurn;
 uniform vec4 uRoof, uDoor;
 uniform vec2 uLane;
+float kdThroughGlass( vec3 at ) {
+	vec3 hit = at + uSunIn * ( ( uRoof.x - at.y ) / max( uSunIn.y, 0.03 ) );
+	float side = smoothstep( uRoof.y - 0.03, uRoof.y + 0.05, abs( hit.x ) );
+	float ends = max( smoothstep( uRoof.w - 0.03, uRoof.w + 0.05, hit.z ), smoothstep( uRoof.z + 0.04, uRoof.z - 0.04, hit.z ) );
+	float door = 1.0;
+	if ( abs( uSunIn.x ) > 0.01 ) door = smoothstep( uDoor.x, uDoor.x + 0.04, at.y + uSunIn.y * ( uDoor.y * sign( uSunIn.x ) - at.x ) / uSunIn.x );
+	return max( ends * max( door, step( abs( hit.x ), uDoor.y - 0.08 ) ), side * door );
+}
+`;
+
+const FRAGMENT = /* glsl */`
+uniform vec3 uGlow;
 varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
 #ifdef KD_SKIN
@@ -90,14 +104,7 @@ ${SKIN_STEPS}	own = kdPictured( vTint, 1.0 - 0.7 * vLook.z );
 	vec3 light = uInside * ( windows * mix( 0.3, 1.0, open ) * mix( 0.28, 1.0, deep ) * 1.5 );
 	// The sun: does the way to it leave the cabin through glass?
 	float s = dot( n, uSunIn );
-	if ( s > 0.0 && kdDisc > 0.0 && uSunIn.y > 0.0 ) {
-		vec3 hit = vAt + uSunIn * ( ( uRoof.x - vAt.y ) / max( uSunIn.y, 0.03 ) );
-		float side = smoothstep( uRoof.y - 0.03, uRoof.y + 0.05, abs( hit.x ) );
-		float ends = max( smoothstep( uRoof.w - 0.03, uRoof.w + 0.05, hit.z ), smoothstep( uRoof.z + 0.04, uRoof.z - 0.04, hit.z ) );
-		float door = 1.0;
-		if ( abs( uSunIn.x ) > 0.01 ) door = smoothstep( uDoor.x, uDoor.x + 0.04, vAt.y + uSunIn.y * ( uDoor.y * sign( uSunIn.x ) - vAt.x ) / uSunIn.x );
-		light += kdSun * ( 0.62 * kdDisc * kdSunShare * s * max( ends * max( door, step( abs( hit.x ), uDoor.y - 0.08 ) ), side * door ) * mix( 0.5, 1.0, open ) );
-	}
+	if ( s > 0.0 && kdDisc > 0.0 && uSunIn.y > 0.0 ) light += kdSun * ( 0.62 * kdDisc * kdSunShare * s * kdThroughGlass( vAt ) * mix( 0.5, 1.0, open ) );
 	// Street lamps go by overhead: their light comes in from the front, then from the sides, then is gone.
 	if ( kdLampColor.g > 0.0 ) light += kdLampColor * ( ( 1.0 - kdCover ) * kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
 	// The lines of light, on what is right beside them.
@@ -128,10 +135,47 @@ ${SKIN_STEPS}	own = kdPictured( vTint, 1.0 - 0.7 * vLook.z );
 	#include <colorspace_fragment>
 }`;
 
+/** The world's light without what its surfaces hand over. */
+const BARE_PARS = PARS.replace(/(flat )?varying [^\n]*\n/g, '');
+
 /** `moves`: the part turns inside the car (the steering wheel): `uPart` takes it to the car's axes. `skin`: of this car, which has pictures; `part`: that of the material for all others. */
 export function interiorMaterial(side: THREE.Side = THREE.FrontSide, moves = false, skin?: CarId, part?: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    vertexShader: (skin ? '#define KD_SKIN\n' : '') + (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: (skin ? '#define KD_SKIN\n' : '') + PARS.replace(/(flat )?varying [^\n]*\n/g, '') + FRAGMENT,
+    vertexShader: (skin ? '#define KD_SKIN\n' : '') + (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: (skin ? '#define KD_SKIN\n' : '') + BARE_PARS + INSIDE_PARS + FRAGMENT,
     uniforms: { ...WORLD, ...INSIDE, ...(skin ? skinOf(skin) : {}), ...(moves ? { uPart: part ?? { value: new THREE.Matrix4() } } : {}) }, side,
   });
+}
+
+/**
+ * People in the seats, and the hands and arms of whoever drives, are drawn without lamps: their light is painted on. Where they are skin (flesh.ts) the edge of that light turns red,
+ * the sun that comes in through the glass shines through ears and finger tips and round whatever it falls on, and the sky lies on it as a faint shine.
+ */
+export function withSkin(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, WORLD, INSIDE);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${FLESH_VERTEX_PARS}varying vec3 vKdLooks, vKdFromEye;`).replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+	vec4 kdPlace = vec4( transformed, 1.0 );
+	mat3 kdTurned = mat3( modelMatrix );
+	#ifdef USE_INSTANCING
+	kdPlace = instanceMatrix * kdPlace; kdTurned *= mat3( instanceMatrix );
+	#endif
+	${fleshVertex('kdTurned')}	vKdLooks = kdTurned * normal; vKdFromEye = ( modelMatrix * kdPlace ).xyz - cameraPosition;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${BARE_PARS}${INSIDE_PARS}${SEEPED}varying vec3 vKdLooks, vKdFromEye;`).replace('#include <opaque_fragment>', /* glsl */`
+	if ( kdFlesh * vKdFlesh.x > 0.0 ) {
+		// (In the axes of the car.)
+		vec3 n = normalize( vKdLooks * uTurn ), at = uEyeIn + vKdFromEye * uTurn, v = normalize( - vKdFromEye * uTurn );
+		if ( kdTubes > 0.0 ) kdEnter( uLane + at.xz, 0.9 );
+		// The painted light is weak on its far side: there, what light there is has come through the skin.
+		float lit = smoothstep( -0.75, 0.55, dot( n, vec3( 0.251, 0.902, 0.351 ) ) ), d = dot( n, uSunIn ), flat_ = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
+		vec3 more = outgoingLight * mix( vec3( -0.2, -0.36, -0.42 ), vec3( 0.04, 0.02, 0.01 ), lit );
+		if ( kdDisc > 0.0 && uSunIn.y > 0.0 ) more += vColor.rgb * kdSun * ( 0.5 * kdDisc * kdSunShare * kdThroughGlass( at ) ) * ( kdSeeped( d ) + 0.5 * max( d, 0.0 ) );
+		flat_ *= flat_;
+		more += uInside * ( 0.012 + 0.09 * flat_ * flat_ );
+		outgoingLight += more * ( kdFlesh * vKdFlesh.x );
+		if ( kdFlesh > 1.5 ) outgoingLight = mix( vec3( 0.03, 0.05, 0.2 ), vec3( 0.5, vKdFlesh.y, 0.0 ), vKdFlesh.x ); // DEBUG
+	}
+	#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'kd-seated';
+  return m;
 }
