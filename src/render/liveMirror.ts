@@ -27,8 +27,8 @@ export const LIVE_LAYER = 5;
 const FACES: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[] = [
   [[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]],
 ];
-/** Whose turn it is, one after the other: beside the road everything passes quickly, ahead and behind it hardly moves, and above there is seldom anything. */
-const TURNS: readonly number[] = [0, 1, 4, 0, 1, 5, 0, 1, 4, 0, 1, 5, 0, 1, 2];
+/** Whose turn it is, one after the other: beside the road everything passes quickly, ahead and behind it hardly moves, and overhead there is seldom anything. */
+const TURNS: readonly number[] = [0, 1, 4, 0, 1, 5, 0, 1, 2];
 const DRAWN = 5;
 /** The place it is drawn from is so far over the middle of the car's body, metres. */
 const UP = 0.35;
@@ -83,7 +83,7 @@ export class LiveMirror {
   private readonly plants: { from: readonly THREE.InstancedMesh[]; mesh: THREE.InstancedMesh }[] = [];
   private readonly cars: { from: readonly THREE.InstancedMesh[]; mesh: THREE.InstancedMesh; reach: number; wide: number }[] = [];
   private readonly friends: (StandIn | null)[] = [];
-  /** Where each of the cars shown stands from here, and how far it reaches: x y z and that, by kind. */
+  /** Where each of the cars shown stands from here, x y z, by kind. */
   private readonly near: Float32Array;
   /** How far before or behind us the nearest car on either side ends. */
   private readonly beside = [0, 0];

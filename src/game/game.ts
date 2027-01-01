@@ -2507,7 +2507,8 @@ export class Game {
 
   private drawReflection(): void {
     const at = this.seenPos, atZ = at.z + this.originZ;
-    if (this.live) this.live.perPicture = this.governor.spared >= 3 ? 1 : 2;
+    // (Slowly nothing in it is far from where it was; and from the driver's seat one sees of our car only the bonnet.)
+    if (this.live) this.live.perPicture = this.governor.spared >= 3 || this.focusSpeed < 25 || this.rig.mode === 'cockpit' ? 1 : 2;
     this.live?.update(at, this.originZ, this.sim.road.elevation(atZ), this.sim.road.elevationSlope(atZ), this.governor.spared >= 4 ? 0 : 1, this.frameNow, this.tier.drawDistance);
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
     const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;

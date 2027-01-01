@@ -317,7 +317,8 @@ vec3 kdLiveOver( vec3 c, vec3 up, vec3 d, float rough, float live ) {
 	float own = abs( vKdBeside ), away = max( abs( d.x ), 0.03 ), high = max( vKdWorld.y - kdLiveRoad, 0.05 );
 	bool inward = d.x * vKdBeside < 0.0;
 	float t = ( inward ? own - ${BARRIER_WALLS[0].halfWidth.toFixed(2)} : ${(-BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth).toFixed(2)} - own ) / away;
-	if ( t < 0.0 || high + d.y * t > 0.85 ) t = max( ( inward ? own : - own ) + ${LIVE.woods.toFixed(1)}, 3.0 ) / away;
+	if ( t < 0.0 || high + d.y * t > 0.85 ) t = max( ( inward ? own : - own ) + mix( ${LIVE.woods.toFixed(1)}, ${(ROAD.outerEdge + 0.2).toFixed(1)}, kdCover ), 1.0 ) / away;
+	t = min( t, mix( 3.0 / max( d.y - 0.6, 0.02 ), 6.6 / max( d.y, 0.05 ), kdCover ) ); // (what is overhead is near: bridges, signs, the arms of the lamps; a tunnel has its vault there)
 	if ( d.y < 0.0 ) t = min( t, high / - d.y );
 	vec3 to = vKdWorld + d * min( t, 150.0 ), m = to - kdLiveMid.xyz, a = abs( m );
 	int face = a.x > max( a.y, a.z ) ? ( m.x > 0.0 ? 0 : 1 ) : a.y > a.z ? ( m.y > 0.0 ? 2 : 3 ) : ( m.z > 0.0 ? 4 : 5 );
