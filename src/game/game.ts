@@ -696,7 +696,7 @@ export class Game {
     if (this.farShadows || this.farComing || !on || this.tier.name !== 'high') return;
     this.farComing = true;
     void bring(() => import('../render/farShadows'), ASK_AGAIN_MS).then((m) => {
-      this.farShadows = new m.FarShadows(this.ctx, this.chunks, this.trafficView, [...this.landmarks.meshes, ...this.gate.meshes]);
+      this.farShadows = new m.FarShadows(this.ctx, this.chunks, [...this.landmarks.meshes, ...this.gate.meshes]);
       this.farShadows.setLevel(this.tier.name, this.tier.shadowMapSize > 0);
     });
   }
@@ -2544,8 +2544,8 @@ export class Game {
 
   private drawReflection(): void {
     const at = this.seenPos, atZ = at.z + this.originZ;
-    // (Slowly nothing in it is far from where it was; and from the driver's seat one sees of our car only the bonnet.)
-    if (this.live) this.live.perPicture = this.governor.spared >= 3 || this.focusSpeed < 25 || this.rig.mode === 'cockpit' ? 1 : 2;
+    // (Slowly nothing in it is far from where it was; and from the driver's seat one sees of our car only the bonnet. Only the lamps of a tunnel pass so near and bright that one side a picture shows as jumps.)
+    if (this.live) this.live.perPicture = this.governor.spared >= 3 || this.focusSpeed < 25 || this.rig.mode === 'cockpit' ? 0.5 : this.cover > 0.3 ? 2 : 1;
     this.live?.update(at, this.originZ, this.sim.road.elevation(atZ), this.sim.road.elevationSlope(atZ), this.governor.spared >= 4 ? 0 : 1, this.frameNow, this.tier.drawDistance);
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
     const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;

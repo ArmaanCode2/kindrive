@@ -105,6 +105,8 @@ export class ChunkManager {
   private chosenAt = Number.NaN;
   /** The way to the sun while the far maps are there; y 0: they are not. */
   private readonly sun = new THREE.Vector3();
+  /** And the two axes of a picture seen from there. */
+  private readonly sunAxes = { ax: 0, az: 0, ux: 0, uy: 0, uz: 0 };
   private shadedAt = Number.NaN;
   private readonly counts: number[];
   private readonly plantAt = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 16);
@@ -269,13 +271,15 @@ export class ChunkManager {
     const s = this.sun;
     if (toSun === null ? s.y === 0 : toSun.distanceToSquared(s) < SUN_TURNED * SUN_TURNED) return;
     if (toSun === null) s.set(0, 0, 0); else s.copy(toSun);
+    const flat = Math.hypot(s.x, s.z) || 1, a = this.sunAxes;
+    a.ax = s.z / flat; a.az = -s.x / flat; a.ux = s.y * a.az; a.uy = s.z * a.ax - s.x * a.az; a.uz = -s.y * a.ax;
     this.plantsChanged = true;
     this.packPlants();
   }
 
   /** Whether the shadow of a plant so far from the car falls into the sun's near map: both seen along the light, with room for the way until this is asked again. */
   private throwsHere(x: number, y: number, z: number, high: number, wide: number): boolean {
-    const s = this.sun, flat = Math.hypot(s.x, s.z) || 1, ax = s.z / flat, az = -s.x / flat, ux = s.y * az, uy = s.z * ax - s.x * az, uz = -s.y * ax;
+    const s = this.sun, { ax, az, ux, uy, uz } = this.sunAxes;
     const half = 1.45 * SUN_BOX.half + wide, a = x * ax + z * az, foot = x * ux + y * uy + z * uz, top = foot + high * uy, b = half + CHOOSE_EVERY * Math.abs(uz);
     return Math.abs(a) < half + CHOOSE_EVERY * Math.abs(az) && Math.max(foot, top) > -b && Math.min(foot, top) < b && x * s.x + y * s.y + z * s.z > -60;
   }

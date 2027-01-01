@@ -6,7 +6,7 @@ import { SHAPES } from '../../src/vehicle/shapes';
 import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, steps } from '../../src/render/playerModels';
 import { MIRRORED_LAYER, mirrored } from '../../src/render/reflection';
-import { applyLight, CARS_LAYER, followWithSun, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
+import { applyLight, followWithSun, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { GhostWreckView } from '../../src/render/ghostWreck';
 import { patchSurface, SUN_BOX } from '../../src/render/worldShading';
 import { TrafficRenderer } from '../../src/traffic/trafficRenderer';
@@ -63,7 +63,7 @@ describe('PlayerCarView', () => {
     v.setShadows(true); expect(casts()).toEqual([false, false, true, true]);
     v.setVisible(true, true); expect(shades[0].layers.mask).toBe(1 << SHADOW_LAYER); // (from the seat the sun still sees it)
     v.setVisible(true); mirrored(v.root);
-    expect(body.layers.mask).toBe(1 | 1 << MIRRORED_LAYER | 1 << CARS_LAYER);
+    expect(body.layers.mask).toBe(1 | 1 << MIRRORED_LAYER);
     for (const m of shades) expect(m.layers.mask).toBe(1 << SHADOW_LAYER); // a wet road does not mirror two bodies in one place
   });
 

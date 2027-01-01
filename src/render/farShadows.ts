@@ -1,18 +1,17 @@
 // The sun's (and the moon's) shadows far beyond the near map, which is 44 m wide (scene.ts, followWithSun): two more maps, drawn after it with three.js's own
-// pass. The nearer one takes in some 160 m ahead, with all cars, and is drawn in every picture: a shadow that comes after its car is worse than none. The wide one
-// goes on to the end of the land, for what stands still, and is drawn now and then. worldShading.ts (kdFarSun) goes from one to the next.
+// pass. The nearer one takes in some 160 m ahead, the wide one goes on to the end of the land. Both are for what stands still, so they are drawn every few pictures and now and then. (Cars so far
+// off have the sheets below them, groundShadows.ts: in the maps as well, in every picture, they looked no better and took the processor as long as all the rest.) worldShading.ts (kdFarSun) goes from one to the next.
 //
 // Neither is the shadow of a light in the scene: each light more is another shader for everything. What throws shadows into them are stand-ins which only
 // the sun sees, with the shapes and places of the real things, trees in their simple shape. The near map gets houses, posts and land from here as well: else their shadows would
 // end where it begins.
 import * as THREE from 'three';
-import type { TrafficRenderer } from '../traffic/trafficRenderer';
 import type { ChunkManager } from '../world/chunks';
 import { CHUNK } from '../world/chunkGeometry';
 import type { Road } from '../world/road';
 import type { Light } from './atmosphere';
 import type { TierName } from './quality';
-import { CARS_LAYER, FAR_LAYER, type RenderContext, SHADOW_LAYER, thrownFrom, WIDE_LAYER } from './scene';
+import { FAR_LAYER, type RenderContext, SHADOW_LAYER, thrownFrom, WIDE_LAYER } from './scene';
 import { WORLD } from './worldShading';
 
 /** Half the side of the square each map covers, how far its middle lies ahead of the camera, how far toward the sun things still throw shadows into it, and how far it goes on beyond its middle, metres. */
@@ -23,8 +22,10 @@ const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048],
 const WIDE_MOVED = 16, WIDE_TURNED = 0.0013, WIDE_EVERY = 180;
 /** And so many pictures after a new piece of the road has been built: its plants come after its houses. */
 const WIDE_BUILT = 20;
-/** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one when it has moved so much further. */
-const SPARED_EVERY = 3, SPARED_WIDE = 2;
+/** The nearer one is drawn every so many pictures, and at once when its middle has moved by so many metres (a turn of the head, another place). */
+const EVERY = 3, MOVED = 20;
+/** While the frame rate suffers: every so many pictures, and the wide one when it has moved so much further. */
+const SPARED_EVERY = 9, SPARED_WIDE = 2;
 /** The sun moves all the time in a run whose clock goes on, and the pixels of a map turn with it, round a place on the land near by that is changed after so many metres. */
 const HELD = 60;
 /** The highest land, over the road, that throws a shadow on it (what lies far out stands higher, and is not asked), metres. */
@@ -91,7 +92,7 @@ class Far {
 }
 
 export class FarShadows {
-  private readonly nearer = new Far(NEARER, [FAR_LAYER, CARS_LAYER, SHADOW_LAYER], WORLD.kdFarMap, WORLD.kdFarAt);
+  private readonly nearer = new Far(NEARER, [FAR_LAYER], WORLD.kdFarMap, WORLD.kdFarAt);
   private readonly wide = new Far(WIDE, [WIDE_LAYER], WORLD.kdWideMap, WORLD.kdWideAt);
   private readonly maps = [this.nearer, this.wide] as const;
   private readonly one: THREE.Light[] = [];
@@ -110,7 +111,6 @@ export class FarShadows {
   private frames = 0;
   private sinceWide = 0;
   private due = 0;
-  private spared = false;
   /** Every shader of the maps has been made: with the first picture there is. At the start of the page that is one that nobody sees (warmCrashEffects); who goes to High by hand later waits for every shader anyway. */
   private warm = false;
   private here = 0;
@@ -126,10 +126,10 @@ export class FarShadows {
   private readonly houses: THREE.InstancedMesh;
 
   /** `standing`: whatever else throws a shadow of its own there (bridges, gantries). */
-  constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, traffic: TrafficRenderer, standing: readonly THREE.Mesh[]) {
+  constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, standing: readonly THREE.Mesh[]) {
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     // (Materials of their own: with three's one for all it would look up the shader again at each change from many of a thing to a single one.)
-    const many = new THREE.MeshDepthMaterial({ colorWrite: false }), single = new THREE.MeshDepthMaterial({ colorWrite: false }), cars = new THREE.MeshDepthMaterial({ colorWrite: false });
+    const many = new THREE.MeshDepthMaterial({ colorWrite: false }), single = new THREE.MeshDepthMaterial({ colorWrite: false });
     const town = new THREE.MeshDepthMaterial({ colorWrite: false });
     town.onBeforeCompile = (shader) => {
       shader.uniforms.kdLower = this.lower;
@@ -145,7 +145,6 @@ export class FarShadows {
 	transformed.y -= ${(1 - RIDGE.of).toFixed(2)} * max( transformed.y - mix( kdHeights[ kdAt ], kdHeights[ kdAt + 1 ], kdAlong - float( kdAt ) ) - ${RIDGE.from.toFixed(1)}, 0.0 );
 #include <project_vertex>`);
     };
-    const both = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.DoubleSide });
     const add = <T extends THREE.Mesh>(mesh: T, depth: THREE.Material, layers: readonly number[]): T => {
       mesh.castShadow = true;
       mesh.frustumCulled = false;
@@ -155,8 +154,8 @@ export class FarShadows {
       this.group.add(mesh);
       return mesh;
     };
-    const stand = (of: THREE.InstancedMesh, shape: THREE.BufferGeometry, layers: readonly number[], material = unseen, depth = many): void => {
-      const as = new THREE.InstancedMesh(shape, material, 0);
+    const stand = (of: THREE.InstancedMesh, shape: THREE.BufferGeometry, layers: readonly number[], depth = many): void => {
+      const as = new THREE.InstancedMesh(shape, unseen, 0);
       as.instanceMatrix = of.instanceMatrix;
       this.stands.push({ of, as: add(as, depth, layers) });
     };
@@ -170,9 +169,8 @@ export class FarShadows {
       }
     }
     this.houses = houses;
-    stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER], unseen, town);
+    stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER], town);
     stand(lamps, lamps.geometry, [SHADOW_LAYER, FAR_LAYER]);
-    for (const lods of traffic.looks) for (const of of lods) stand(of, lods[1].geometry, [CARS_LAYER], both, cars);
     this.land = chunks.land.map((c) => ({ mesh: add(new THREE.Mesh(c.decorMesh.geometry, unseen), hills, []), works: add(new THREE.Mesh(c.worksMesh.geometry, unseen), single, []) }));
     for (const m of standing) if (m.castShadow) { m.layers.enable(FAR_LAYER); m.layers.enable(WIDE_LAYER); }
     this.group.visible = false;
@@ -193,7 +191,7 @@ export class FarShadows {
     this.nearer.resize(a);
     this.wide.resize(b);
     this.group.visible = a > 0;
-    if (a === 0) { this.here = this.ctx.far = 0; WORLD.kdFarOn.value.x = WORLD.kdFarOn.value.y = WORLD.kdFarCars.value = 0; this.chunks.setSun(null); }
+    if (a === 0) { this.here = this.ctx.far = 0; WORLD.kdFarOn.value.x = WORLD.kdFarOn.value.y = 0; this.chunks.setSun(null); }
   }
 
   /**
@@ -209,9 +207,7 @@ export class FarShadows {
     const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFarOn.value;
     if (this.nearer.drawn) this.here = Math.min(1, this.here + 1 / COMES_IN);
     this.ctx.far = this.here; // (also in the picture after another size: else the light would turn for a moment)
-    this.spared = spared;
     far.set(this.nearer.drawn ? strength * this.ctx.far : 0, this.wide.drawn ? strength * this.ctx.far : 0, (2 * NEARER.half) / Math.max(1, this.nearer.size), (2 * WIDE.half) / Math.max(1, this.wide.size));
-    WORLD.kdFarCars.value = spared ? 0 : 1;
     this.chunks.setSun(thrownFrom(l, this.ctx.far, this.toSun));
     this.lower.value = steep(this.toSun.y) / steep(Math.max(this.toSun.y, TOWN_FROM));
     // (Nobody sees them now. The first time they are drawn all the same: their shaders are made then, and not in the middle of a drive when the sun comes up.)
@@ -223,7 +219,8 @@ export class FarShadows {
     const flat = Math.hypot(look.x, look.z), lx = flat > 0.01 ? look.x / flat : 0, lz = flat > 0.01 ? look.z / flat : 1, eye = camera.position, z = eye.z + originZ;
     this.frames++;
     this.sinceWide++;
-    if (!spared || this.frames % SPARED_EVERY === 0 || !this.nearer.drawn) { this.due |= 1; this.aim(this.nearer, eye.x + lx * NEARER.ahead, road.elevation(z + lz * NEARER.ahead), z + lz * NEARER.ahead); }
+    const nx = eye.x + lx * NEARER.ahead, nz = z + lz * NEARER.ahead, was = this.nearer.at;
+    if (this.frames % (spared ? SPARED_EVERY : EVERY) === 0 || !this.nearer.drawn || Math.abs(nx - was[0]) > MOVED || Math.abs(nz - was[2]) > MOVED) { this.due |= 1; this.aim(this.nearer, nx, road.elevation(nz), nz); }
     if (this.wide.size === 0) return;
     const built = this.houses.instanceMatrix.version;
     if (built !== this.built) { this.built = built; this.sinceWide = Math.max(this.sinceWide, WIDE_EVERY - WIDE_BUILT); }
@@ -283,7 +280,6 @@ export class FarShadows {
     for (const m of this.maps) {
       const due = this.due & (m === this.nearer ? 1 : 2);
       if (!due && (this.warm || m.size === 0)) continue;
-      if (m === this.nearer) { const { layers } = m.sun.shadow.camera; if (this.spared) { layers.disable(CARS_LAYER); layers.disable(SHADOW_LAYER); } else { layers.enable(CARS_LAYER); layers.enable(SHADOW_LAYER); } }
       this.one[0] = m.sun;
       pass.autoUpdate = true;
       draw(this.one, scene, camera);
