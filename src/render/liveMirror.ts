@@ -75,8 +75,11 @@ function lid(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
 interface StandIn { body: THREE.InstancedMesh; wheels: THREE.InstancedMesh }
 
 export class LiveMirror {
-  /** How many faces are drawn in a picture; the more, the fresher they are. */
-  perPicture = 2;
+  /** How many faces are drawn in a picture (0.5: one in every second); the more, the fresher they are. */
+  perPicture = 1;
+  private owed = 0;
+  /** What there is of the scene that is in it, and its lights: nothing else is looked at when a face is drawn. */
+  private readonly list: THREE.Object3D[] = [];
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly camera = new THREE.PerspectiveCamera(90, 1, 0.4, 600);
   private readonly turns = FACES.map(([to, up]) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...to), new THREE.Vector3(...up))));
@@ -131,6 +134,12 @@ export class LiveMirror {
       this.cars.push({ from: bodies.filter((b) => shapes.includes(b.geometry)), mesh: this.standIn(car.far, bodies[0].material as THREE.Material, MOST_CARS), reach: car.length / 2 + 0.5, wide: car.width / 2 });
     }
     this.near = new Float32Array(this.cars.length * MOST_CARS * 3);
+    for (const o of scene.children) if ((o as THREE.Light).isLight) this.list.push(o);
+    for (const o of [this.lid, ...this.land, ...this.built, shown.lamps, this.houses]) {
+      let top: THREE.Object3D = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      if (!this.list.includes(top)) this.list.push(top);
+    }
   }
 
   private standIn(shape: THREE.BufferGeometry, material: THREE.Material, most: number): THREE.InstancedMesh {
@@ -141,6 +150,7 @@ export class LiveMirror {
     im.receiveShadow = true;
     im.layers.set(LIVE_LAYER);
     this.around.scene.add(moving(im));
+    this.list.push(im);
     return im;
   }
 
@@ -184,7 +194,9 @@ export class LiveMirror {
       this.lid.visible = this.around.sea.visible;
       // (While nobody sees it there is no hurry; at another place all of it is wanted at once.)
       if (cut) this.missing = DRAWN;
-      this.draw(this.target, this.missing > 0 && this.strength > 0 ? DRAWN : this.perPicture, far);
+      this.owed = Math.min(2, this.owed + this.perPicture);
+      const many = this.missing > 0 && this.strength > 0 ? DRAWN : Math.floor(this.owed);
+      if (many > 0) { this.owed = 0; this.draw(this.target, many, far); }
       u.kdLive.value = this.target.texture;
     }
     u.kdLiveFrom.value[DOWN].copy(this.p); // (nothing is in that one, from wherever it is seen)
@@ -206,15 +218,19 @@ export class LiveMirror {
     u.kdLiveMid.value.w = u.kdAirLit.value = u.kdMirrorOn.value = beads.x = 0;
     if (c.far !== far) { c.far = far; c.updateProjectionMatrix(); }
     c.position.copy(this.p);
-    for (let i = 0; i < many; i++) {
-      const face = this.missing > 0 ? EVERY[DRAWN - this.missing--] : TURNS[this.turn = (this.turn + 1) % TURNS.length];
-      t.texture.generateMipmaps = i === many - 1; // (once for all)
-      this.inFace(face);
-      c.quaternion.copy(this.turns[face]);
-      r.setRenderTarget(t, face);
-      r.render(scene, c);
-      u.kdLiveFrom.value[face].copy(this.p);
-    }
+    const all = scene.children;
+    scene.children = this.list;
+    try {
+      for (let i = 0; i < many; i++) {
+        const face = this.missing > 0 ? EVERY[DRAWN - this.missing--] : TURNS[this.turn = (this.turn + 1) % TURNS.length];
+        t.texture.generateMipmaps = i === many - 1; // (once for all)
+        this.inFace(face);
+        c.quaternion.copy(this.turns[face]);
+        r.setRenderTarget(t, face);
+        r.render(scene, c);
+        u.kdLiveFrom.value[face].copy(this.p);
+      }
+    } finally { scene.children = all; }
     t.texture.generateMipmaps = true;
     this.lid.visible = false;
     for (const { mesh } of this.cars) mesh.visible = false;

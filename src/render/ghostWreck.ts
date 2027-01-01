@@ -22,7 +22,6 @@ import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
 import { readyLevel, shownAs } from './playerModels';
 import { worn } from './playerColors';
 import { policed } from './policeGlsl';
-import { CARS_LAYER } from './scene';
 import { coatOf } from './skins/coat';
 import { moving, showInstances } from './uploads';
 import { dented } from './worldShading';
@@ -288,7 +287,6 @@ export class GhostWreckView {
       im.castShadow = false;
       im.receiveShadow = false;
       im.setColorAt(0, this.c.set(0xffffff));
-      im.layers.enable(CARS_LAYER);
       parent.add(moving(im));
       this.meshes.push(im);
       this.counts.push(0);

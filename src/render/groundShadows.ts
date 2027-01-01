@@ -152,10 +152,6 @@ void main() {
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
-		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
-		// (Far off one sees mostly the sky in the road, and a shadow is pale on it. A share of the sheet stays below the car, or it would seem to float.)
-		if ( kdFarCars > 0.0 ) drawn = max( drawn, 0.8 * kdMapped( vKdWorld, true ) );
-		#endif
 		float lit = 1.0 - hid * drawn, rest = ( 1.0 - hid ) / max( lit, 0.001 );
 		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 		lit = min( lit, kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 ) ); // (in the shadow of a house there is no sun for the car to keep off)

@@ -4,9 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PhysicsWorld } from '../../src/physics/physics';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { FarShadows } from '../../src/render/farShadows';
-import { CARS_LAYER, FAR_LAYER, THROWN_FROM, thrownFrom, WIDE_LAYER, type RenderContext } from '../../src/render/scene';
+import { FAR_LAYER, THROWN_FROM, thrownFrom, WIDE_LAYER, type RenderContext } from '../../src/render/scene';
 import { WORLD } from '../../src/render/worldShading';
-import { TrafficRenderer } from '../../src/traffic/trafficRenderer';
 import { ChunkManager } from '../../src/world/chunks';
 import { newConditions } from '../../src/world/conditions';
 import { Road } from '../../src/world/road';
@@ -20,7 +19,7 @@ function setup() {
   const sun = new THREE.DirectionalLight(), drawn: string[] = [];
   const shadowMap = { enabled: true, autoUpdate: true, render: vi.fn((lights: THREE.Light[], _scene: THREE.Scene, _camera: THREE.Camera) => { const s = (lights[0] as THREE.DirectionalLight).shadow; drawn.push(lights[0] === sun ? 'near' : s.camera.right > 200 ? 'wide' : 'nearer'); s.updateMatrices(lights[0]); }) };
   const ctx = { scene, sun, renderer: { shadowMap }, far: 0 } as unknown as RenderContext;
-  const far = new FarShadows(ctx, chunks, new TrafficRenderer(scene, mat() as unknown as THREE.MeshLambertMaterial, 4, true), []);
+  const far = new FarShadows(ctx, chunks, []);
   const camera = new THREE.PerspectiveCamera(), look = new THREE.Vector3(0, 0, 1);
   /** One picture with the camera at z (from the beginning of the road), the way game.ts makes it. */
   const picture = (z: number, hour = 9, spared = false, strength = 1) => {
@@ -41,12 +40,12 @@ describe('the far maps', () => {
     expect(thrownFrom(low, 1, v).y).toBeCloseTo(THROWN_FROM, 6); expect(v.length()).toBeCloseTo(1, 9); expect(v.x / v.z).toBeCloseTo(low.dirX / low.dirZ, 6);
     expect(thrownFrom(low, 0, v).y).toBeCloseTo(low.dirY, 6); expect(thrownFrom(high, 1, v).y).toBeCloseTo(high.dirY, 6);
   });
-  it('the nearer one is drawn in every picture, for the cars in it, the wide one now and then; while the frame rate suffers both more seldom', () => {
+  it('the nearer one is drawn every third picture, the wide one now and then; while the frame rate suffers both more seldom', () => {
     const { far, picture } = setup(); far.setLevel('high', true);
     expect(picture(0)).toEqual(['near', 'nearer', 'wide']); for (let i = 0; i < 50; i++) picture(0);
-    const calm = Array.from({ length: 48 }, (_, i) => picture(1 + i)).flat(); expect(calm.filter((d) => d === 'nearer')).toHaveLength(48); expect(calm.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
-    const spared = Array.from({ length: 48 }, (_, i) => picture(50 + i, 9, true)).flat(); expect(spared.filter((d) => d === 'nearer')).toHaveLength(16); expect(spared.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
-    expect(WORLD.kdFarCars.value).toBe(0); picture(99); expect(WORLD.kdFarCars.value).toBe(1);
+    const calm = Array.from({ length: 48 }, (_, i) => picture(1 + i)).flat(); expect(calm.filter((d) => d === 'nearer')).toHaveLength(16); expect(calm.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
+    const spared = Array.from({ length: 48 }, (_, i) => picture(50 + i, 9, true)).flat(); expect(spared.filter((d) => d === 'nearer').length).toBeLessThanOrEqual(6); expect(spared.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
+    picture(99); picture(99); expect([picture(400), picture(400), picture(400)].flat().filter((d) => d === 'nearer').length).toBeGreaterThan(0); expect(picture(800)).toContain('nearer'); // (another place: at once)
   });
   it('the wide one is drawn soon after a new piece of the road is there, standing still or not', () => {
     const { far, chunks, picture } = setup(); far.setLevel('high', true); for (let i = 0; i < 60; i++) picture(0);
@@ -98,8 +97,8 @@ describe('the far maps', () => {
   it('their stand-ins throw shadows and are never seen', () => {
     const { ctx, far } = setup(); far.setLevel('high', true);
     const seen = new THREE.Layers(), group = ctx.scene.children.at(-1)!; seen.enable(1); // (what the main camera sees: 0 and DECOR_LAYER)
-    expect(group.children.length).toBeGreaterThan(40);
+    expect(group.children.length).toBeGreaterThan(25);
     for (const o of group.children) { expect(o.castShadow).toBe(true); expect(o.layers.test(seen)).toBe(false); }
-    expect(new Set(group.children.flatMap((o) => [FAR_LAYER, WIDE_LAYER, CARS_LAYER].filter((l) => o.layers.isEnabled(l))))).toEqual(new Set([FAR_LAYER, WIDE_LAYER, CARS_LAYER]));
+    expect(new Set(group.children.flatMap((o) => [FAR_LAYER, WIDE_LAYER].filter((l) => o.layers.isEnabled(l))))).toEqual(new Set([FAR_LAYER, WIDE_LAYER]));
   });
 });

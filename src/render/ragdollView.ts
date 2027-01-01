@@ -16,7 +16,6 @@ import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { AVATAR_PARTS, boxFrame, seatHip, skinColor } from './avatar';
 import { hasPerson, isCharacter, personShapes, type PersonLevel } from './people';
 import { paintPerson, skinnedPerson } from './person';
-import { CARS_LAYER } from './scene';
 
 /** One ragdoll as the simulation's snapshot lists it (snapshot.ragdolls, first snapshot.ragdollCount). */
 export interface RagdollPoses {
@@ -149,7 +148,7 @@ export class RagdollView {
 
   /** Cast into the shadow map (tiers with shadow maps; one more draw call in the shadow pass). */
   setShadows(cast: boolean): void {
-    for (const f of this.figures) { f.mesh.castShadow = cast; f.mesh.layers.enable(CARS_LAYER); } // (also in the far maps: what is high in the air has its shadow from there)
+    for (const f of this.figures) f.mesh.castShadow = cast;
   }
 
   /** Whose body a ragdoll is (call with the ids sim.ejectOccupants returns): skin tone and shirt colour, or which character. */

@@ -131,7 +131,7 @@ export const WORLD = {
   /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
   kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
   /** The sun's shadows far ahead (farShadows.ts): the nearer map and the wide one, the way from the world into each; how much of a shadow each draws (0: there is none) and how wide one of its pixels is, metres. */
-  kdFarMap: { value: null as THREE.Texture | null }, kdWideMap: { value: null as THREE.Texture | null }, kdFarAt: { value: new THREE.Matrix4() }, kdWideAt: { value: new THREE.Matrix4() }, kdFarOn: { value: new THREE.Vector4(0, 0, 1, 1) }, kdFarCars: { value: 0 },
+  kdFarMap: { value: null as THREE.Texture | null }, kdWideMap: { value: null as THREE.Texture | null }, kdFarAt: { value: new THREE.Matrix4() }, kdWideAt: { value: new THREE.Matrix4() }, kdFarOn: { value: new THREE.Vector4(0, 0, 1, 1) },
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 }, kdSmear: { value: 1 },
   /** What stands round the car the camera is with (liveMirror.ts): its picture, the middle of it and how much it counts (0: there is none), where each face was drawn from, and the height of the road there.
    * And the nearest car on either side of it, +x and -x: where its near flank stands, its middle along the road and half its length (below 0: there is none). */
@@ -254,12 +254,11 @@ export function richly<T extends THREE.Material>(material: T, live = false): T {
 export const THROWN_FROM = 0.34;
 /** Over this share of a far map its shadows fade out toward its rim. */
 const FAR_RIM = 0.05;
-/** kdMapped( p, low ): how much of the sun's shadow the far maps draw at the world point p; what is drawn there as a sheet as well goes by as much. `low`: cars, bushes and stones are in the nearer map only. */
+/** kdMapped( p, low ): how much of the sun's shadow the far maps draw at the world point p; what is drawn there as a sheet as well goes by as much. `low`: bushes and stones are in the nearer map only. */
 export const FAR_PARS = /* glsl */`
 #if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 uniform mat4 kdFarAt, kdWideAt;
 uniform vec4 kdFarOn;
-uniform float kdFarCars; // 1: cars are in the nearer of the far maps
 float kdInMap( vec3 c ) { vec3 r = min( c, 1.0 - c ); return smoothstep( 0.0, ${FAR_RIM.toFixed(2)}, min( min( r.x, r.y ), r.z * 4.0 ) ); }
 float kdMapped( vec3 p, bool low ) {
 	float share = kdFarOn.x > 0.0 ? kdFarOn.x * kdInMap( ( kdFarAt * vec4( p, 1.0 ) ).xyz ) : 0.0;
@@ -589,20 +588,20 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	height += 0.2 * found;
 	float soft = min( 0.02 + 0.085 * height / found, 0.42 ), wide = max( soft * across, 1.2 / size.x ), lit = 0.0, far = 0.0, farLit = 1.0;
 	#ifdef KD_FAR
-	// (What stands high has so wide an edge that a dozen looks leave a grain in it. The far map, with its bigger pixels, has it smooth, where it is there and has all of it.)
-	if ( kdFarOn.x > 0.0 && kdFarCars > 0.0 ) far = smoothstep( 0.2, 0.36, soft ) * min( kdFarOn.x / strength, 1.0 );
+	// (What stands high has so wide an edge that a dozen looks leave a grain in it. The far map, with its bigger pixels, has it smooth. Cars and people are not in it: where there is more shade here than there, it is theirs.)
+	if ( kdFarOn.x > 0.0 ) far = smoothstep( 0.2, 0.36, soft ) * min( kdFarOn.x / strength, 1.0 );
 	if ( far > 0.0 ) {
 		// (A low light draws its pixels long over the ground: so the looks lie along it, each a pixel from the next.)
 		vec2 flat_ = kdSunDir.xz * inversesqrt( max( dot( kdSunDir.xz, kdSunDir.xz ), 0.0001 ) ) * ( 1.15 * kdFarOn.z );
 		farLit = mix( 1.0, kdFarLooks( kdFarMap, ( kdFarAt * vec4( vKdWorld + kdThrown() * 0.1, 1.0 ) ).xyz, mat3( kdFarAt ) * vec3( flat_.x, 0.0, flat_.y ) / max( kdSunDir.y, 0.34 ), mat3( kdFarAt ) * vec3( - flat_.y, 0.0, flat_.x ) ), strength );
-		if ( far >= 1.0 ) return kdInSun = mix( beyond, farLit, shown );
 	}
 	#endif
 	// (Medium, with the smaller map, looks at half as many places: one of its pixels is twice as wide.)
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	if ( size.x < 1500.0 ) return kdInSun = mix( beyond, mix( mix( 1.0, lit / 6.0, strength ), farLit, far ), shown );
+	if ( size.x < 1500.0 ) return kdInSun = mix( beyond, mix( 1.0, lit / 6.0, strength ), shown );
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	return kdInSun = mix( beyond, mix( mix( 1.0, lit / 12.0, strength ), farLit, far ), shown );
+	lit = mix( 1.0, lit / 12.0, strength );
+	return kdInSun = mix( beyond, mix( lit, farLit, far * smoothstep( 0.42, 0.22, farLit - lit ) ), shown );
 }
 #define getShadow kdSunShadow
 #endif
