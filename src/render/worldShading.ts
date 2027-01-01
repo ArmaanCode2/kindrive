@@ -245,9 +245,9 @@ float kdFarSun( vec3 p, vec3 n, float high ) {
 	if ( within < 1.0 && kdFarOn.y > 0.0 ) {
 		vec3 d = ( kdWideAt * vec4( from, 1.0 ) ).xyz;
 		float share = kdFarOn.y * kdInMap( d );
-		if ( share > 0.0 ) lit = mix( 1.0, kdFarLooks( kdWideMap, d, mat3( kdWideAt ) * along * max( far, 0.6 * kdFarOn.w ), mat3( kdWideAt ) * beside * max( wide, 0.6 * kdFarOn.w ) ), share );
+		if ( share > 0.0 ) lit = mix( 1.0, kdFarLooks( kdWideMap, d, mat3( kdWideAt ) * along * max( far, 0.9 * kdFarOn.w ), mat3( kdWideAt ) * beside * max( wide, 0.9 * kdFarOn.w ) ), share );
 	}
-	if ( within > 0.0 ) lit = mix( lit, mix( 1.0, kdFarLooks( kdFarMap, c, mat3( kdFarAt ) * along * max( far, 0.6 * kdFarOn.z ), mat3( kdFarAt ) * beside * max( wide, 0.6 * kdFarOn.z ) ), kdFarOn.x ), within );
+	if ( within > 0.0 ) lit = mix( lit, mix( 1.0, kdFarLooks( kdFarMap, c, mat3( kdFarAt ) * along * max( far, 0.9 * kdFarOn.z ), mat3( kdFarAt ) * beside * max( wide, 0.9 * kdFarOn.z ) ), kdFarOn.x ), within );
 	return lit;
 }
 #endif

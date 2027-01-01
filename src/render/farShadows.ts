@@ -19,12 +19,10 @@ import { WORLD } from './worldShading';
 const NEARER = { half: 90, ahead: 70, before: 460, behind: 260 } as const, WIDE = { half: 320, ahead: 265, before: 700, behind: 700 } as const;
 /** Pixels along a side, for each quality level; 0: that map is not drawn. */
 const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048], mid: [1024, 0], low: [0, 0] };
-/** The wide map is drawn again after so many pictures, or when its middle has moved by so many metres (a turn of the head). */
-const WIDE_EVERY = 12, WIDE_MOVED = 40;
-/** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one so much more seldom. */
-const SPARED_EVERY = 3, SPARED_WIDE = 3;
-/** The light has turned so far, radians, that the wide map is drawn again at once (another sky; the clock of a run takes seconds for it). */
-const WIDE_TURNED = 0.005;
+/** The wide map is drawn again when its middle has moved by so many metres (half a second at 110 km/h; or a turn of the head), when the light has turned by so many radians (a second of a run's clock), and after so many pictures. */
+const WIDE_MOVED = 16, WIDE_TURNED = 0.0013, WIDE_EVERY = 180;
+/** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one when it has moved so much further. */
+const SPARED_EVERY = 3, SPARED_WIDE = 2;
 /** The sun moves all the time in a run whose clock goes on, and the pixels of a map turn with it, round a place on the land near by that is changed after so many metres. */
 const HELD = 60;
 /** The highest land, over the road, that throws a shadow on it (what lies far out stands higher, and is not asked), metres. */
@@ -36,6 +34,10 @@ const COMES_IN = 40;
  * lie in its own shade otherwise, and it is the sun on the road between the houses which makes those hours.
  */
 const TOWN_FROM = 0.55;
+/** Of land higher over the road than this only so much counts, metres and a share: else a road in the mountains has no sun before noon. */
+const RIDGE = { from: 12, of: 0.35 } as const;
+/** The road's height every so many metres, from so far behind the camera on: what the land is measured from. (From the road at the camera the hills would grow while it drives down.) */
+const HEIGHTS = { step: 50, points: 32, behind: 700 } as const;
 /** How steep the light comes down, metres for each metre along the land. */
 const steep = (sine: number): number => sine / Math.sqrt(Math.max(1e-4, 1 - sine * sine));
 
@@ -109,6 +111,10 @@ export class FarShadows {
   private here = 0;
   /** How high a house is in the maps, as a share of what it is. */
   private readonly lower = { value: 1 };
+  private readonly heights = { value: new Float32Array(HEIGHTS.points) };
+  private readonly heightsFrom = { value: 0 };
+  /** Where those begin, metres from the beginning of the road. */
+  private measured = Number.NaN;
 
   /** `moving`: whatever else throws a shadow of its own there (bridges, gantries). */
   constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, traffic: TrafficRenderer, standing: readonly THREE.Mesh[]) {
@@ -117,12 +123,18 @@ export class FarShadows {
     const many = new THREE.MeshDepthMaterial({ colorWrite: false }), single = new THREE.MeshDepthMaterial({ colorWrite: false }), cars = new THREE.MeshDepthMaterial({ colorWrite: false });
     const town = new THREE.MeshDepthMaterial({ colorWrite: false });
     town.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { kdLower: this.lower, kdRoadY: WORLD.kdRoadY });
-      shader.vertexShader = `uniform float kdLower, kdRoadY;\n${shader.vertexShader}`.replace('#include <project_vertex>', /* glsl */`
-	vec4 mvPosition = instanceMatrix * vec4( transformed, 1.0 );
-	if ( kdLower < 1.0 && ( position.y > 0.5 || gl_InstanceID % 2 == 1 ) ) mvPosition.y = kdRoadY + kdLower * ( mvPosition.y - kdRoadY ); // (every second one stands on the roof of the one before)
-	mvPosition = modelViewMatrix * mvPosition;
-	gl_Position = projectionMatrix * mvPosition;`);
+      shader.uniforms.kdLower = this.lower;
+      // (Every second box stands on the roof of the one before: it goes before it would stand in the air.)
+      shader.vertexShader = `uniform float kdLower;\n${shader.vertexShader}`.replace('#include <project_vertex>', '\tif ( gl_InstanceID % 2 == 0 ) transformed.y *= kdLower; else transformed *= smoothstep( 0.85, 1.0, kdLower );\n#include <project_vertex>');
+    };
+    const hills = new THREE.MeshDepthMaterial({ colorWrite: false });
+    hills.onBeforeCompile = (shader) => {
+      shader.uniforms.kdHeights = this.heights; shader.uniforms.kdHeightsFrom = this.heightsFrom;
+      shader.vertexShader = `uniform float kdHeights[ ${HEIGHTS.points} ], kdHeightsFrom;\n${shader.vertexShader}`.replace('#include <project_vertex>', /* glsl */`
+	float kdAlong = clamp( ( modelMatrix[ 3 ].z + transformed.z - kdHeightsFrom ) * ${(1 / HEIGHTS.step).toFixed(4)}, 0.0, ${(HEIGHTS.points - 1.001).toFixed(3)} );
+	int kdAt = int( kdAlong );
+	transformed.y -= ${(1 - RIDGE.of).toFixed(2)} * max( transformed.y - mix( kdHeights[ kdAt ], kdHeights[ kdAt + 1 ], kdAlong - float( kdAt ) ) - ${RIDGE.from.toFixed(1)}, 0.0 );
+#include <project_vertex>`);
     };
     const both = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.DoubleSide });
     const add = <T extends THREE.Mesh>(mesh: T, depth: THREE.Material, layers: readonly number[]): T => {
@@ -151,7 +163,7 @@ export class FarShadows {
     stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER], unseen, town);
     stand(lamps, lamps.geometry, [SHADOW_LAYER, FAR_LAYER]);
     for (const lods of traffic.looks) for (const of of lods) stand(of, lods[1].geometry, [CARS_LAYER], both, cars);
-    this.land = chunks.land.map((c) => ({ mesh: add(new THREE.Mesh(c.decorMesh.geometry, unseen), single, []), works: add(new THREE.Mesh(c.worksMesh.geometry, unseen), single, []) }));
+    this.land = chunks.land.map((c) => ({ mesh: add(new THREE.Mesh(c.decorMesh.geometry, unseen), hills, []), works: add(new THREE.Mesh(c.worksMesh.geometry, unseen), single, []) }));
     for (const m of standing) if (m.castShadow) { m.layers.enable(FAR_LAYER); m.layers.enable(WIDE_LAYER); }
     this.group.visible = false;
     ctx.scene.add(this.group);
@@ -185,8 +197,8 @@ export class FarShadows {
     this.originZ = originZ;
     if (this.nearer.size === 0) return;
     const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFarOn.value;
-    this.here = Math.min(1, this.here + 1 / COMES_IN);
-    this.ctx.far = this.nearer.drawn ? this.here : 0;
+    if (this.nearer.drawn) this.here = Math.min(1, this.here + 1 / COMES_IN);
+    this.ctx.far = this.here; // (also in the picture after another size: else the light would turn for a moment)
     this.spared = spared;
     far.set(this.nearer.drawn ? strength * this.ctx.far : 0, this.wide.drawn ? strength * this.ctx.far : 0, (2 * NEARER.half) / Math.max(1, this.nearer.size), (2 * WIDE.half) / Math.max(1, this.wide.size));
     WORLD.kdFarCars.value = spared ? 0 : 1;
@@ -197,13 +209,23 @@ export class FarShadows {
     this.across.set(0, 1, 0).cross(this.toSun).normalize();
     this.upward.crossVectors(this.toSun, this.across);
     this.carZ = carZ;
+    this.measure(road, camera.position.z + originZ);
     const flat = Math.hypot(look.x, look.z), lx = flat > 0.01 ? look.x / flat : 0, lz = flat > 0.01 ? look.z / flat : 1, eye = camera.position, z = eye.z + originZ;
     this.frames++;
     this.sinceWide++;
     if (!spared || this.frames % SPARED_EVERY === 0 || !this.nearer.drawn) { this.due |= 1; this.aim(this.nearer, eye.x + lx * NEARER.ahead, road.elevation(z + lz * NEARER.ahead), z + lz * NEARER.ahead); }
     if (this.wide.size === 0) return;
-    const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at, turned = this.toSun.distanceToSquared(this.wideSun) > WIDE_TURNED * WIDE_TURNED;
-    if (!this.wide.drawn || turned || this.sinceWide >= WIDE_EVERY * (spared ? SPARED_WIDE : 1) || Math.abs(wx - at[0]) > WIDE_MOVED || Math.abs(wz - at[2]) > WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.wideSun.copy(this.toSun); this.aim(this.wide, wx, road.elevation(wz), wz); }
+    const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at, far_ = spared ? SPARED_WIDE : 1;
+    if (!this.wide.drawn || this.sinceWide >= WIDE_EVERY || this.toSun.distanceToSquared(this.wideSun) > (far_ * WIDE_TURNED) ** 2 || Math.abs(wx - at[0]) > far_ * WIDE_MOVED || Math.abs(wz - at[2]) > far_ * WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.wideSun.copy(this.toSun); this.aim(this.wide, wx, road.elevation(wz), wz); }
+  }
+
+  /** The road's height along the way, for the hills beside it. */
+  private measure(road: Road, z: number): void {
+    const { step, points, behind } = HEIGHTS, from = Math.floor((z - behind) / step) * step;
+    this.heightsFrom.value = from - this.originZ;
+    if (from === this.measured) return;
+    this.measured = from;
+    for (let i = 0; i < points; i++) this.heights.value[i] = road.elevation(from + i * step);
   }
 
   /** The square of a map round a place, moved by whole pixels (z is from the beginning of the road, not from the floating origin): else its edges would crawl. */

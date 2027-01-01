@@ -76,6 +76,8 @@ const SHADOW_LOW = 0.05, SHADOW_FULL = 0.14, LONG_LOW = 0.01, LONG_FULL = 0.05;
  * every hill and every house would take the evening's light off the whole road, and what comes into sight far ahead would darken the land before our car all at once.
  */
 export const THROWN_FROM = 0.34;
+/** So much of a low sun gets through them all the same: where a mountain or a street of houses takes it off the whole road, some of the hour's colour is left. */
+const LOW_THROUGH = 0.2;
 /** The way the shadows come from, for the light and how much of the far maps there is. */
 export function thrownFrom(l: Readonly<Light>, far: number, out: THREE.Vector3): THREE.Vector3 {
   const y = Math.max(l.dirY, THROWN_FROM * far), flat = Math.hypot(l.dirX, l.dirZ) || 1, wide = Math.sqrt(Math.max(0, 1 - y * y)) / flat;
@@ -92,7 +94,7 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   sun.color.setRGB(l.sun[0], l.sun[1], l.sun[2], THREE.LinearSRGBColorSpace);
   sun.intensity = l.sunPower;
   const low = SHADOW_LOW + (LONG_LOW - SHADOW_LOW) * (ctx.far || 0), full = SHADOW_FULL + (LONG_FULL - SHADOW_FULL) * (ctx.far || 0), high = (l.dirY - low) / (full - low), strong = (l.sunPower - FAINT) / (CLEAR - FAINT);
-  sun.shadow.intensity = Math.min(1, Math.max(0, high)) * Math.min(1, Math.max(0, strong));
+  sun.shadow.intensity = Math.min(1, Math.max(0, high)) * Math.min(1, Math.max(0, strong)) * (1 - LOW_THROUGH * (ctx.far || 0) * Math.min(1, Math.max(0, (THROWN_FROM - l.dirY) / 0.18)));
   // Shadows nobody can see are not drawn: a whole pass over cars and trees less, at night under clouds and with a low sun.
   sun.shadow.autoUpdate = sun.shadow.intensity > 0 || sun.shadow.map === null;
   ambient.color.setRGB(l.above[0], l.above[1], l.above[2], THREE.LinearSRGBColorSpace);

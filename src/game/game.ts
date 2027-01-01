@@ -678,6 +678,7 @@ export class Game {
   /** The sun's shadows far ahead (Mid and High), once their file is here. */
   private farShadows: FarShadows | null = null;
   private farComing = false;
+  private scaleCap = 1;
   private needFarShadows(): void {
     const on = this.tier.shadowMapSize > 0;
     this.farShadows?.setLevel(this.tier.name, on);
@@ -1403,6 +1404,7 @@ export class Game {
 
   /** Settings: the highest render scale the governor may use (0.5..1). */
   setRenderScaleCap(cap: number): void {
+    this.scaleCap = cap;
     this.governor.setScaleCap(cap);
     this.resize(this.viewport.width, this.viewport.height);
   }
@@ -2438,7 +2440,8 @@ export class Game {
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
-    this.farShadows?.update(l, camera, this.sunward, road, this.pos.z + this.originZ, this.originZ, this.governor.spared >= 1);
+    // (Medium spares nothing before its picture gets coarser: there that is the sign.)
+    this.farShadows?.update(l, camera, this.sunward, road, this.pos.z + this.originZ, this.originZ, this.governor.spared >= 1 || this.governor.scale < Math.min(this.tier.renderScale, this.scaleCap) - 0.01);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     // (It goes and comes by degrees when the frame rate asks for it: nobody shall see it switched.)

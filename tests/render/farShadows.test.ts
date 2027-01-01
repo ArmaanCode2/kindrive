@@ -43,8 +43,8 @@ describe('the far maps', () => {
   });
   it('the nearer one is drawn in every picture, for the cars in it, the wide one now and then; while the frame rate suffers both more seldom', () => {
     const { far, picture } = setup(); far.setLevel('high', true);
-    expect(picture(0)).toEqual(['near', 'nearer', 'wide']);
-    const calm = Array.from({ length: 48 }, (_, i) => picture(1 + i)).flat(); expect(calm.filter((d) => d === 'nearer')).toHaveLength(48); expect(calm.filter((d) => d === 'wide').length).toBeLessThanOrEqual(5);
+    expect(picture(0)).toEqual(['near', 'nearer', 'wide']); for (let i = 0; i < 50; i++) picture(0);
+    const calm = Array.from({ length: 48 }, (_, i) => picture(1 + i)).flat(); expect(calm.filter((d) => d === 'nearer')).toHaveLength(48); expect(calm.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
     const spared = Array.from({ length: 48 }, (_, i) => picture(50 + i, 9, true)).flat(); expect(spared.filter((d) => d === 'nearer')).toHaveLength(16); expect(spared.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
     expect(WORLD.kdFarCars.value).toBe(0); picture(99); expect(WORLD.kdFarCars.value).toBe(1);
   });
@@ -65,6 +65,23 @@ describe('the far maps', () => {
     far.setLevel('low', true); expect(picture(2)).toEqual(['near']); expect(ctx.far).toBe(0); expect(WORLD.kdFarOn.value.x + WORLD.kdFarOn.value.y).toBe(0);
     far.setLevel('high', false); expect(picture(3)).toEqual(['near']);
     far.setLevel('mid', true); expect(picture(4)).toEqual(['near', 'nearer']);
+  });
+  it('houses are lower in them while the sun is low, so that it reaches the road of a town, and high land is, always', () => {
+    const { ctx, far, picture, road } = setup(); far.setLevel('high', true);
+    const own = new Map<string, Record<string, THREE.IUniform>>();
+    for (const o of ctx.scene.children.at(-1)!.children as THREE.Mesh[]) {
+      const depth = o.customDepthMaterial!, shader = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' };
+      depth.onBeforeCompile(shader as never, null as never);
+      if (shader.vertexShader !== THREE.ShaderLib.depth.vertexShader) own.set(depth.uuid, shader.uniforms);
+    }
+    expect(own.size).toBe(2);
+    const lower = [...own.values()].find((u) => u.kdLower)!.kdLower;
+    for (let i = 0; i < 60; i++) picture(0, 7); // (until they are all there)
+    expect(lower.value).toBeGreaterThan(0.4); expect(lower.value).toBeLessThan(0.7);
+    picture(0, 12); expect(lower.value).toBe(1);
+    // (Land is measured from the road beside it: the same hill is as high from wherever it is seen.)
+    const hills = [...own.values()].find((u) => u.kdHeights)!, high = (z: number) => { const i = (z - hills.kdHeightsFrom.value) / 50; return (hills.kdHeights.value as Float32Array)[i]; };
+    expect(high(200)).toBeCloseTo(road.elevation(200), 4); picture(333); expect(high(200)).toBeCloseTo(road.elevation(200), 4);
   });
   it('their stand-ins throw shadows and are never seen', () => {
     const { ctx, far } = setup(); far.setLevel('high', true);
