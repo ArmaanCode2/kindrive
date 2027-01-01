@@ -125,7 +125,7 @@ export class Picture {
   private readonly bloom: Bloom;
   private readonly shafts: Shafts;
   /** How far the sun is up, 0..1, for its flare in the lens. */
-  set sunUp(v: number) { this.shafts.up = v; }
+  sunUp = 1;
   private readonly soft: SoftFocus;
   private readonly depthShade: DepthShade;
   private readonly scene = new THREE.Scene();
@@ -291,6 +291,7 @@ export class Picture {
     if (this.options.bloom) {
       u.tBloom.value = this.bloom.render(picture.texture, this.used);
       u.uBloom.value = this.bloomStrength;
+      this.shafts.up = this.sunUp * (cabin ? 0.45 : 1); // (before the dark pillars of a car a little does)
       const shafts = this.sun.z > 0.004 ? this.shafts.render(picture.texture, this.used, this.sun) : null;
       u.tShafts.value = shafts ?? u.tBloom.value;
       u.uShafts.value = shafts ? this.sun.z : 0;
