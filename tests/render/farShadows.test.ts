@@ -88,6 +88,12 @@ describe('the far maps', () => {
     const hills = [...own.values()].find((u) => u.kdHeights)!, high = (z: number) => { const i = (z - hills.kdHeightsFrom.value) / 50; return (hills.kdHeights.value as Float32Array)[i]; };
     expect(high(200)).toBeCloseTo(road.elevation(200), 4); picture(333); expect(high(200)).toBeCloseTo(road.elevation(200), 4);
   });
+  it('a picture that is drawn before a run begins makes their shaders, and is not taken for one of the sun', () => {
+    const { ctx, far } = setup(), pass = ctx.renderer.shadowMap as unknown as { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }; far.setLevel('high', true);
+    const before = pass.render, count = () => { let n = 0; for (const m of [WORLD.kdFarMap, WORLD.kdWideMap]) if (m.value) n++; return n; };
+    pass.render([ctx.sun], ctx.scene, new THREE.PerspectiveCamera()); expect(count()).toBe(0); expect(pass.render).toBe(before);
+    expect((far as unknown as { warm: boolean }).warm).toBe(true);
+  });
   it('their stand-ins throw shadows and are never seen', () => {
     const { ctx, far } = setup(); far.setLevel('high', true);
     const seen = new THREE.Layers(), group = ctx.scene.children.at(-1)!; seen.enable(1); // (what the main camera sees: 0 and DECOR_LAYER)

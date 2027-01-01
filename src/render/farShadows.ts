@@ -111,6 +111,8 @@ export class FarShadows {
   private sinceWide = 0;
   private due = 0;
   private spared = false;
+  /** Every shader of the maps has been made: with the first picture there is, which is one that nobody sees (warmCrashEffects, before a run begins). */
+  private warm = false;
   private here = 0;
   /** How high a house is in the maps, as a share of what it is. */
   private readonly lower = { value: 1 };
@@ -181,7 +183,7 @@ export class FarShadows {
       const ours = scene === ctx.scene && pass.enabled && pass.autoUpdate && lights.length > 0;
       if (ours) this.follow();
       draw(lights, scene, camera);
-      if (ours && this.due) this.draw(draw, scene, camera);
+      if (ours && (this.due || (!this.warm && this.nearer.size > 0))) this.draw(draw, scene, camera);
     };
   }
 
@@ -279,14 +281,16 @@ export class FarShadows {
   private draw(draw: THREE.WebGLShadowMap['render'], scene: THREE.Scene, camera: THREE.Camera): void {
     const pass = this.ctx.renderer.shadowMap;
     for (const m of this.maps) {
-      if (!(this.due & (m === this.nearer ? 1 : 2))) continue;
+      const due = this.due & (m === this.nearer ? 1 : 2);
+      if (!due && (this.warm || m.size === 0)) continue;
       if (m === this.nearer) { const { layers } = m.sun.shadow.camera; if (this.spared) { layers.disable(CARS_LAYER); layers.disable(SHADOW_LAYER); } else { layers.enable(CARS_LAYER); layers.enable(SHADOW_LAYER); } }
       this.one[0] = m.sun;
       pass.autoUpdate = true;
       draw(this.one, scene, camera);
-      m.show();
+      if (due) m.show();
     }
     this.due = 0;
+    this.warm = true;
   }
 }
 
