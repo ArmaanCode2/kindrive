@@ -60,7 +60,7 @@ export class CabinRenderer {
       return im;
     });
     this.hazards = new HazardLights(scene);
-    this.avatars = new AvatarInstances(scene, patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop'), MAX_PLAYERS * (PASSENGER_SEATS + 1), false);
+    this.avatars = new AvatarInstances(scene, patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'person'), MAX_PLAYERS * (PASSENGER_SEATS + 1), false);
   }
 
   /** Windows in the detail of the quality level (0 High to 2 Low), as far as it is here. */

@@ -5,9 +5,14 @@
 // Seat space: origin at the seat's hip point, +Z forward, +X left, +Y up, metres; the joints are those of game/body.ts.
 import * as THREE from 'three';
 import { AVATAR_PARTS, NECK_J, WAIST_J, type V3 } from '../game/body';
+import { fleshOf } from './flesh';
 
 /** Shades of the suit's colour (or, on the head, of the skin): trousers, gloves and shoes, belt and stripes, hair, eyes. */
 export const SHADE = { suit: 1, trousers: 0.3, glove: 0.13, shoe: 0.1, stripe: 0.42, hair: 0.2, eye: 0.06 } as const;
+
+const EAR = 0.88, BARE = 0.8;
+/** Skin of the driver, as `flesh` of flesh.ts has it: all of the head that is not hair, eyes or mouth. */
+const thinOf = (m: PersonMesh, i: number): number => (m.skin[i] === 1 && m.shade[i] > BARE ? (Math.abs(m.shade[i] - EAR) < 0.01 ? 1 : 0) : -1);
 
 /** Points of a body with what moves them. `skin`: 1 on the head (skin colour), 0 on the suit; `limb`: 1 on the arms. */
 export interface PersonMesh { position: Float32Array; normal: Float32Array; shade: Float32Array; skin: Uint8Array; arm: Uint8Array; bone: Uint8Array; weight: Float32Array; index: Uint16Array }
@@ -121,7 +126,7 @@ export function personMesh(): PersonMesh {
   b.ball([0, 0.612, 0.207], [0.012, 0.02, 0.019], 0.94, 1, 0, B.head, new THREE.Euler(-0.25, 0, 0), 7);
   b.ball([0, 0.571, 0.196], [0.019, 0.0065, 0.008], 0.42, 1, 0, B.head, null, 6);
   for (const s of [-1, 1]) {
-    b.ball([s * 0.079, 0.618, 0.105], [0.009, 0.026, 0.017], 0.88, 1, 0, B.head, null, 6);
+    b.ball([s * 0.079, 0.618, 0.105], [0.009, 0.026, 0.017], EAR, 1, 0, B.head, null, 6);
     b.ball([s * 0.031, 0.637, 0.1925], [0.0095, 0.0115, 0.008], S.eye, 1, 0, B.head, null, 7);
     b.ball([s * 0.032, 0.6585, 0.1935], [0.0175, 0.0038, 0.007], S.hair, 1, 0, B.head, new THREE.Euler(0, s * 0.25, s * -0.12), 5);
   }
@@ -130,13 +135,14 @@ export function personMesh(): PersonMesh {
 
 /** The triangles `keep` wants (asked with a point's number) as a geometry of its own, moved by `offset`; `lit`: the shade of a fixed light painted in (for passes without lights). */
 export function personPart(keep: (i: number, m: PersonMesh) => boolean, offset: V3 = [0, 0, 0], lit: THREE.Vector3 | null = null): THREE.BufferGeometry {
-  const m = personMesh(), map = new Map<number, number>(), p: number[] = [], n: number[] = [], c: number[] = [], t: number[] = [];
+  const m = personMesh(), map = new Map<number, number>(), p: number[] = [], n: number[] = [], c: number[] = [], t: number[] = [], from: number[] = [];
   for (let i = 0; i < m.index.length; i += 3) {
     if (!keep(m.index[i], m)) continue;
     for (let k = 0; k < 3; k++) {
       const v = m.index[i + k]; let to = map.get(v);
       if (to === undefined) {
         map.set(v, (to = map.size));
+        from.push(v);
         const nx = m.normal[v * 3], ny = m.normal[v * 3 + 1], nz = m.normal[v * 3 + 2], s = m.shade[v] * (lit ? 0.62 + 0.38 * Math.max(0, nx * lit.x + ny * lit.y + nz * lit.z) : 1);
         p.push(m.position[v * 3] - offset[0], m.position[v * 3 + 1] - offset[1], m.position[v * 3 + 2] - offset[2]); n.push(nx, ny, nz); c.push(s, s, s);
       }
@@ -145,7 +151,7 @@ export function personPart(keep: (i: number, m: PersonMesh) => boolean, offset: 
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(t);
-  return g;
+  return g.setAttribute('flesh', fleshOf(from.length, (i) => thinOf(m, from[i]), from.flatMap((v) => Array.from(m.position.subarray(v * 3, v * 3 + 3)))));
 }
 
 /** The whole body for a skeleton of the eleven parts (bone i: AVATAR_PARTS[i]); its colours are painted by paintPerson. */
@@ -155,7 +161,7 @@ export function skinnedPerson(): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.BufferAttribute(m.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
   g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(bones, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(new THREE.BufferAttribute(m.index, 1));
-  return g;
+  return g.setAttribute('flesh', fleshOf(n, (i) => thinOf(m, i), m.position));
 }
 
 /** Suit and skin colour of one body made with skinnedPerson. */

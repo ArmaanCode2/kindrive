@@ -15,7 +15,8 @@ import type { CarInside, Glass, P3 } from './cars/inside';
 import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
-import { INSIDE, interiorMaterial } from './interior';
+import { FINGERS, fleshOf, isFlesh } from './flesh';
+import { INSIDE, interiorMaterial, withSkin } from './interior';
 import { leanBack, newPosture, posture, tubOf } from './lookRound';
 import { unpackMesh } from './models/pack';
 import { personHand, personPack } from './people';
@@ -63,6 +64,8 @@ function shaded(g: THREE.BufferGeometry, color: THREE.ColorRepresentation): THRE
 function mergeShaded(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'color']) out.setAttribute(name, new THREE.Float32BufferAttribute(parts.flatMap((p) => Array.from(p.getAttribute(name).array)), 3));
+  // (The driver is clothed up to the finger tips.)
+  if (parts[0].hasAttribute('flesh')) { const at = parts.flatMap((p) => { const f = p.getAttribute('flesh'); return Array.from({ length: f.count }, (_, i) => (f.getX(i) > 0 ? f.getY(i) : -1)); }); out.setAttribute('flesh', fleshOf(at.length, (i) => at[i])); }
   return out;
 }
 
@@ -101,12 +104,13 @@ function grip(car: CarId, angle: number, r: number, colors: readonly number[]): 
     const k = (0.4 + 0.6 * Math.max(0, v.dot(LIGHT_DIR)) + 0.22 * Math.max(0, v.y)) * (0.35 + 0.65 * (m.a[i] / 255)), q = c[Math.min(2, m.m[i])];
     col[i * 3] = q.r * k; col[i * 3 + 1] = q.g * k; col[i * 3 + 2] = q.b * k;
   }
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(nn, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3)).setIndex(t);
+  const bare = colors.map((x) => isFlesh(x, colors[2], false));
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(nn, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3)).setAttribute('flesh', fleshOf(n, (i) => { const k = Math.min(2, m.m[i]); return bare[k] ? [0, 0.6 * FINGERS, FINGERS][k] : -1; })).setIndex(t);
   return g.toNonIndexed().applyMatrix4(turn.setPosition(Math.cos(angle) * r, Math.sin(angle) * r, 0));
 }
 
 /** The arm of a character, modelled along +Z with the hand at 1, ring by ring in its colours. */
-function armOf(rings: readonly Sleeve[]): THREE.BufferGeometry {
+function armOf(rings: readonly Sleeve[], skin: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [], thick = (z: number): number => (z < 0.55 ? 0.042 - 0.006 * (z / 0.55) : 0.036 - 0.014 * ((z - 0.55) / 0.45)), up = new THREE.Vector3(), c = new THREE.Color();
   let from = 0;
   for (const r of rings) {
@@ -124,7 +128,8 @@ function armOf(rings: readonly Sleeve[]): THREE.BufferGeometry {
       const k = (0.34 + 0.5 * Math.max(0, up.y * 0.8 - up.z * 0.3) + 0.1 * Math.max(0, -up.x)) * (r.cloth ? 0.86 + 0.14 * fold(q.getX(i), q.getY(i), q.getZ(i)) : 1);
       col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
     }
-    parts.push(o.setAttribute('color', new THREE.BufferAttribute(col, 3)));
+    const bare = isFlesh(r.color, skin, false) ? 0 : -1;
+    parts.push(o.setAttribute('color', new THREE.BufferAttribute(col, 3)).setAttribute('flesh', fleshOf(n.count, () => bare)));
     from = r.to;
   }
   return mergeShaded(parts);
@@ -251,13 +256,13 @@ export class Cockpit {
     this.root.add(this.fixed, this.frame, this.tub);
 
     // ---- people in the other seats (P3): drawn in this pass so the interior and they share one depth range
-    this.occupants = new AvatarInstances(this.root, mat({ vertexColors: true }), PASSENGER_SEATS + 1, true);
+    this.occupants = new AvatarInstances(this.root, withSkin(mat({ vertexColors: true })), PASSENGER_SEATS + 1, true);
 
     // ---- the displays share one picture (their places: setCar)
     this.screenMat = new THREE.MeshBasicMaterial({ fog: false, map: this.display.texture });
 
     // ---- the steering wheel turns, with the hands on it
-    const skin = mat({ vertexColors: true });
+    const skin = withSkin(mat({ vertexColors: true }));
     this.revs.visible = this.revs.frustumCulled = false;
     this.wheel.add(this.rim, (this.hands = new THREE.Mesh(empty, skin)), this.revs);
     this.root.add(this.wheel);
@@ -431,7 +436,7 @@ export class Cockpit {
     this.look = who;
     if (this.car) this.hands.geometry = handsOf(this.car, who);
     let arm = armsOf.get(who);
-    if (!arm) armsOf.set(who, (arm = who === 'driver' ? this.armGeo : armOf(personPack(who)!.sleeve)));
+    if (!arm) armsOf.set(who, (arm = who === 'driver' ? this.armGeo : armOf(personPack(who)!.sleeve, personPack(who)!.hand[2])));
     this.armL.geometry = this.armR.geometry = arm;
   }
 

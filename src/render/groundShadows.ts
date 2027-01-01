@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import type { Road } from '../world/road';
 import type { Light } from './atmosphere';
+import { thrownFrom } from './scene';
 import { sendPart } from './uploads';
-import { LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { asksFar, LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 /** How a car stands on the road, metres. Its middle is the origin, +Z ahead. */
 export interface Stand {
@@ -151,8 +152,16 @@ void main() {
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
-		all_ += sunlight * ( 1.0 - hid * drawn );
-		left += sunlight * ( 1.0 - hid );
+		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
+		// (Far off one sees mostly the sky in the road, and a shadow is pale on it. A share of the sheet stays below the car, or it would seem to float.)
+		if ( kdFarCars > 0.0 ) drawn = max( drawn, 0.8 * kdMapped( vKdWorld, true ) );
+		#endif
+		float lit = 1.0 - hid * drawn, rest = ( 1.0 - hid ) / max( lit, 0.001 );
+		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
+		lit = min( lit, kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 ) ); // (in the shadow of a house there is no sun for the car to keep off)
+		#endif
+		all_ += sunlight * lit;
+		left += sunlight * lit * rest;
 	}
 	left *= 1.0 - 0.75 * touch;
 	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );
@@ -175,6 +184,7 @@ export class GroundShadows {
   private n = 0;
   private road: Road | null = null;
   private originZ = 0;
+  private readonly from = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
@@ -187,11 +197,11 @@ export class GroundShadows {
     g.setIndex([0, 2, 1, 0, 3, 2]);
     (['place', 'turn', 'size', 'feet'] as const).forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, 4, i * 4)));
     g.instanceCount = 0;
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(g, asksFar(new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }));
+    })));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.visible = false;
@@ -199,15 +209,15 @@ export class GroundShadows {
     scene.add(this.mesh);
   }
 
-  /** The light of this frame. `mapped`: how much of the sun's shadows its shadow map draws round our own car, 0..1; `hdr`: the picture is toned later. */
-  light(l: Readonly<Light>, sun: THREE.DirectionalLight, mapped: number, hdr: boolean, fog: THREE.Fog): void {
-    const u = this.uniforms, up = Math.max(l.dirY, 0.02);
+  /** The light of this frame. `mapped`: how much of the sun's shadows its shadow map draws round our own car, 0..1; `far`: how much of the far maps there is; `hdr`: the picture is toned later. */
+  light(l: Readonly<Light>, sun: THREE.DirectionalLight, mapped: number, hdr: boolean, fog: THREE.Fog, far = 0): void {
+    const u = this.uniforms, up = Math.max(l.dirY, 0.02), from = thrownFrom(l, far, this.from);
     // (A Lambert surface sends a share of 1/pi of these to the eye, and of the lamps' all.)
     u.uSky.value.fromArray(l.above).multiplyScalar(l.ambient / Math.PI);
     u.uMapped.value = mapped;
-    const low = Math.min(1, Math.max(0, (l.dirY - 0.05) / 0.13)); // too low: longer than the sheet
+    const low = Math.min(1, Math.max(0, (from.y - 0.05) / 0.13)); // too low: longer than the sheet
     u.uSunlight.value.fromArray(l.sun).multiplyScalar((l.sunPower * up * low) / Math.PI);
-    u.uSun.value.set(l.dirX / up, l.dirZ / up, low > 0 && l.sunPower > 0 ? 1 : 0);
+    u.uSun.value.set(from.x / Math.max(from.y, 0.02), from.z / Math.max(from.y, 0.02), low > 0 && l.sunPower > 0 ? 1 : 0);
     u.uMap.value = sun.shadow.matrix; // (three.js brings it up to date just before it draws the map)
     u.uLamps.value = l.lamps > 0.01 ? 1 : 0;
     u.uScreen.value = hdr ? 0 : 1;

@@ -9,6 +9,7 @@ import { HazardLights } from '../../src/render/hazardLights';
 import { interiorMaterial } from '../../src/render/interior';
 import { Mist } from '../../src/render/mist';
 import type { Cockpit } from '../../src/render/cockpit';
+import { DepthOfField } from '../../src/render/depthOfField';
 import { Picture } from '../../src/render/picture';
 import { PlantShadows } from '../../src/render/plantShadows';
 import { plateMaterial } from '../../src/render/plates';
@@ -88,7 +89,7 @@ describe('every shader', () => {
     const cockpit = { root: new THREE.Group(), mirrorMat: new THREE.MeshBasicMaterial(), mirrorSurfaces: [], rainGlass: { hide: () => {} } } as unknown as Cockpit;
     const owners: Record<string, unknown> = {
       sky: new Sky(), sea: new Sea(new Road(1), scene), rain: new Rain(scene), puffs: new Puffs(scene), glows: new Glows(scene, 2), hazards: new HazardLights(scene), skids: new SkidMarks(scene, 4), windshield: new Windshield(glass),
-      groundShadows: new GroundShadows(scene, 4), plantShadows: new PlantShadows(scene, 4), airVolume: new AirVolume(renderer), picture: new Picture(renderer), mist: new Mist(cockpit), interior: interiorMaterial(), 'interior that moves': interiorMaterial(THREE.FrontSide, true),
+      groundShadows: new GroundShadows(scene, 4), plantShadows: new PlantShadows(scene, 4), airVolume: new AirVolume(renderer), picture: new Picture(renderer), depthOfField: new DepthOfField(renderer), mist: new Mist(cockpit), interior: interiorMaterial(), 'interior that moves': interiorMaterial(THREE.FrontSide, true),
     };
     let read = 0;
     for (const [name, owner] of Object.entries(owners)) {

@@ -11,6 +11,7 @@
 // viewport), so the governor's small steps cost nothing; the first larger one takes new ones, for the whole canvas.
 import * as THREE from 'three';
 import { Bloom } from './bloom';
+import type { DepthOfField } from './depthOfField';
 import { DepthShade } from './depthShade';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { Shafts } from './shafts';
@@ -110,6 +111,11 @@ export class Picture {
   readonly sun = new THREE.Vector3(0.5, 0.5, 0);
   /** The finish (finishShow.ts): how far out of focus 0..1, how much colour 1..0, how dark 0..1, how golden 0..1. On Low, which has no last pass, the page does it (finishScreen.ts). */
   readonly mood = new THREE.Vector4(0, 1, 0, 0);
+  /** What is in focus where nobody drives (focus.ts): the nearest and the farthest that is sharp, m, and the largest circle of what is not, as a share of the picture's height (0: all is sharp). */
+  readonly focus = new THREE.Vector3(1, 1, 0);
+  private field: DepthOfField | null = null;
+  /** Near and far of the camera the world was drawn with. */
+  private readonly planes = new THREE.Vector3(0.5, 600, 0);
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
   private options: PictureOptions = { hdr: false, samples: 0, bloom: false, depthShade: false };
@@ -119,7 +125,7 @@ export class Picture {
   private readonly bloom: Bloom;
   private readonly shafts: Shafts;
   /** How far the sun is up, 0..1, for its flare in the lens. */
-  set sunUp(v: number) { this.shafts.up = v; }
+  sunUp = 1;
   private readonly soft: SoftFocus;
   private readonly depthShade: DepthShade;
   private readonly scene = new THREE.Scene();
@@ -179,7 +185,7 @@ export class Picture {
   setOptions(o: PictureOptions): void {
     const next = { ...o, hdr: o.hdr && this.supported }, was = this.options;
     if (next.hdr === was.hdr && next.samples === was.samples && next.bloom === was.bloom && next.depthShade === was.depthShade) return;
-    const realloc = next.hdr !== was.hdr || next.samples !== was.samples || next.depthShade !== was.depthShade;
+    const realloc = next.hdr !== was.hdr || next.samples !== was.samples;
     this.options = next;
     for (const m of [this.material, this.moody]) {
       const d = m.defines as Record<string, string>;
@@ -187,7 +193,10 @@ export class Picture {
       m.needsUpdate = true;
     }
     if (realloc) this.release();
-    else if (!next.bloom) { this.bloom.release(); this.shafts.release(); }
+    else {
+      if (!next.bloom) { this.bloom.release(); this.shafts.release(); }
+      if (!next.depthShade) this.depthShade.release();
+    }
     this.allocate();
   }
 
@@ -228,7 +237,7 @@ export class Picture {
     const before = this.renderer.getRenderTarget();
     this.soft.render(this.world.texture, this.used, this.size.width, this.size.height, SOFT_LEVELS);
     this.soft.release(); // (its shader stays)
-    if (this.world.depthTexture) this.depthShade.warm(this.world, this.used); // (a night run asks for it at dawn)
+    if (this.options.depthShade) this.depthShade.warm(this.world, this.used); // (a night run asks for it at dawn)
     // The last pass of a finish, on one pixel of the canvas.
     const r = this.renderer, tested = r.getScissorTest();
     r.setRenderTarget(null);
@@ -243,6 +252,9 @@ export class Picture {
     this.renderer.setRenderTarget(before);
   }
 
+  /** What blurs the things that are not in focus: its file comes with the first level that has such a picture (game.ts), with its shaders made. */
+  takeField(field: DepthOfField): void { this.field = field; }
+
   /** The world is drawn next: point the renderer at its target (or at the canvas). */
   beginWorld(): void {
     this.renderer.setRenderTarget(this.world);
@@ -250,7 +262,8 @@ export class Picture {
 
   /** The world is drawn: now the shade over it, before the cockpit is drawn over both. */
   endWorld(camera: THREE.PerspectiveCamera): void {
-    if (!this.world?.depthTexture || this.shade < 0.02) return;
+    this.planes.set(camera.near, camera.far, 0);
+    if (!this.world || !this.options.depthShade || this.shade < 0.02) return;
     const { x, y } = this.drawn(this.cutTo);
     this.depthShade.render(this.world, this.used, x, y, camera, this.shade);
   }
@@ -265,6 +278,11 @@ export class Picture {
   finish(cabin: boolean): void {
     if (!this.world || !this.cabin) return;
     const picture = cabin ? this.cabin : this.world;
+    if (this.field) {
+      this.field.fit(this.world);
+      // (From outside only; and the blur of a finish takes all of the picture.)
+      if (this.focus.z > 0 && !cabin && this.mood.x <= 0) { const { x, y } = this.drawn(this.cutTo); this.field.render(this.world, this.planes, this.used, x, y, this.focus); }
+    }
     const u = this.material.uniforms;
     u.tScene.value = picture.texture;
     u.uUsed.value.copy(this.used);
@@ -273,6 +291,7 @@ export class Picture {
     if (this.options.bloom) {
       u.tBloom.value = this.bloom.render(picture.texture, this.used);
       u.uBloom.value = this.bloomStrength;
+      this.shafts.up = this.sunUp * (cabin ? 0.45 : 1); // (before the dark pillars of a car a little does)
       const shafts = this.sun.z > 0.004 ? this.shafts.render(picture.texture, this.used, this.sun) : null;
       u.tShafts.value = shafts ?? u.tBloom.value;
       u.uShafts.value = shafts ? this.sun.z : 0;
@@ -304,13 +323,15 @@ export class Picture {
       samples: this.options.samples, resolveDepthBuffer: false,
     });
     this.world = target();
-    if (this.options.depthShade) this.world.depthTexture = new THREE.DepthTexture(x, y);
+    // (three has a depth buffer beside the many samples in any case: as a texture it takes no more memory, and no time until somebody asks for what is in it.)
+    this.world.depthTexture = new THREE.DepthTexture(x, y);
     this.cabin = target();
   }
 
   /** The big targets only. */
   private drop(): void {
     this.depthShade.release();
+    this.field?.release();
     this.world?.depthTexture?.dispose();
     this.world?.dispose();
     this.cabin?.dispose();

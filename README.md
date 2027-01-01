@@ -207,7 +207,7 @@ Every run has its own weather and time of day. By default both are random: the w
 | Rain, thunderstorm | The road gets wet: up to a quarter less grip, so brake earlier. Spray, wipers, and lightning in a storm |
 | Fog | You see a little over 200 m, on every graphics level equally far. Whatever stands on the road is seen in time to stop from 150 km/h |
 
-At night the street lamps and all headlights are on; about one lamp post in seven is out, the same ones for everybody. Rain and fog switch the headlights on by day too.
+At night the street lamps and all headlights are on; about one lamp post in seven is out, the same ones for everybody. Headlights throw a low beam: it reaches far down your lane, a little higher on the side of the verge. Rain and fog switch them on by day too.
 
 ## How much traffic
 
@@ -245,8 +245,8 @@ Open the settings (gear button, **Graphics**). **Auto** checks your graphics car
 | Quality | For | Frame rate | What it draws |
 |---|---|---|---|
 | Low | Laptops without a graphics card | 30 fps at 720 lines | Weather, lights and wet roads in a simple form, no shadows |
-| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, shafts of sunlight, lamps that light up fog and rain, banks of fog that drift over the road, raindrops on the cars, smooth edges, lights mirrored in wet roads |
-| High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: cars and trees mirrored in wet roads, soft shadows on the cars, finer shade in corners, the farthest view, the most rain and trees |
+| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, also on the cars, glow, shafts of sunlight and the flare of a low sun, lamps that light up fog and rain, banks of fog that drift over the road, raindrops on the cars, smooth edges, lights mirrored in wet roads, a soft background behind the car in the menu and after a crash |
+| High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: shadows of trees, houses and hills as far as one sees, cars that mirror what stands round them, cars and trees mirrored in wet roads, finer shade in corners, the farthest view, the most rain and trees |
 
 You can also change the level with F4 while driving, and the choice is remembered. Reflections, glow, smooth edges, shadows, the amount of rain and the view distance have their own switches. The game also lowers its resolution by itself before it gets slow.
 
