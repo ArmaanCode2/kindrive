@@ -159,6 +159,7 @@ uniform mediump sampler2DArray kdSheets, kdBumps, kdWeaves;
 uniform vec3 kdWoven[ ${WEAVES} ];
 centroid varying vec3 vKdSkin;
 vec2 kdSkinX, kdSkinY; // how the place on the picture goes on over the screen
+bool kdHole = false; // there is nothing here: a hole of a net (left out only when the pixels beside it have been compared with it)
 float kdSkinLit = 1.0; // how much of a lamp's light comes through its picture: the ribs in it stay dark
 /** The colour of a place: \`tint\` times its picture, or the picture over it, as dark in a corner as \`shade\`. (All of them are asked for, whatever is there: a picture may only be read behind what is the same for all pixels.) */
 vec3 kdPictured( vec3 tint, float shade ) {
@@ -168,7 +169,7 @@ vec3 kdPictured( vec3 tint, float shade ) {
 	if ( code > 127.5 ) {
 		// (From far off the threads of a net are finer than a point of the smaller copies of its picture: there as many points of the screen are left out as it has holes.)
 		float small = 0.5 * log2( max( max( dot( kdSkinX, kdSkinX ), dot( kdSkinY, kdSkinY ) ) * 4194304.0, 1.0 ) );
-		if ( here.a < mix( 0.4, 0.04 + 0.92 * fract( 52.98 * fract( dot( gl_FragCoord.xy, vec2( 0.0671, 0.00584 ) ) ) ), step( 255.5, code ) * smoothstep( 0.4, 1.2, small ) ) ) discard;
+		if ( here.a < mix( 0.4, 0.04 + 0.92 * fract( 52.98 * fract( dot( gl_FragCoord.xy, vec2( 0.0671, 0.00584 ) ) ) ), step( 255.5, code ) * smoothstep( 0.4, 1.2, small ) ) ) kdHole = true;
 		return here.rgb * ( shade / max( here.a, 0.05 ) );
 	}
 	kdSkinLit = over > 0.5 ? 1.0 : min( 1.6 * max( here.r, max( here.g, here.b ) ), 1.0 );

@@ -1,5 +1,5 @@
 // The list of cars in the start menu and in the lobby, on big, small and phone windows: is every car in sight, can it be picked, does it stand there afterwards? And a lobby of eight with the newest cars.
-// Needs the page and the room server (8787). BASE=http://127.0.0.1:5173 node temp/tools/cars/menulobby.mjs: one sheet, temp/tools/out/cars/menulobby.jpg
+// Needs the page and the room server (8787). LOBBY=1: the lobby alone; FRIENDS=3: with so many. BASE=http://127.0.0.1:5173 node temp/tools/cars/menulobby.mjs: one sheet, temp/tools/out/cars/menulobby.jpg
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/cars'; mkdirSync(out, { recursive: true });
@@ -25,7 +25,7 @@ try {
   }
   const ann = await page(1024, 640); await ann.goto(`${base}/?tier=high`); await ann.locator('[data-act=solo]:visible').waitFor(); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
   const cars = ['alto', 'm4', 'nano', 'amg', 'm4', 'amg', 'wrangler'], kindOf = (id) => Object.keys(KINDS).find((k) => KINDS[k].includes(id));
-  for (const [i, id] of cars.entries()) { const p = await page(480, 320); await p.goto(ann.url() + '?tier=low'); await p.locator('[data-act=join]:visible').waitFor(); await open(p, kindOf(id)); await p.locator(`[data-act=car-${id}]:visible`).first().click(); await p.getByPlaceholder('What friends call you').fill(['Ben', 'Cleo', 'Dan', 'Eva', 'Finn', 'Gus', 'Hana'][i]); await p.locator('[data-act=join]').click(); await p.locator('[data-act=ready]').waitFor(); }
+  for (const [i, id] of cars.slice(0, Number(process.env.FRIENDS ?? 7)).entries()) { const p = await page(480, 320); await p.goto(ann.url() + '?tier=low'); await p.locator('[data-act=join]:visible').waitFor(); await open(p, kindOf(id)); await p.locator(`[data-act=car-${id}]:visible`).first().click(); await p.getByPlaceholder('What friends call you').fill(['Ben', 'Cleo', 'Dan', 'Eva', 'Finn', 'Gus', 'Hana'][i]); await p.locator('[data-act=join]').click(); await p.locator('[data-act=ready]').waitFor(); }
   const hidden = await open(ann, 'sports'); console.log(`lobby 1024 x 640, sports: ${hidden.length ? `NOT IN SIGHT ${hidden}` : 'all in sight'}`); await shot(ann, 'lobby, 1024 x 640, the list open');
   await ann.locator('[data-act=car-amg]:visible').first().click(); await ann.waitForTimeout(9000); await shot(ann, 'lobby of eight, 1024 x 640'); await ann.setViewportSize({ width: 1600, height: 900 }); await ann.waitForTimeout(1500); await shot(ann, 'lobby of eight, 1600 x 900');
   const sheet = await page(1920, 200); await sheet.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:flex;flex-wrap:wrap;gap:4px">${shots.map(([t, d]) => `<figure style="margin:0"><img style="height:520px;display:block" src="data:image/jpeg;base64,${d}"><figcaption>${t}</figcaption></figure>`).join('')}</body>`);

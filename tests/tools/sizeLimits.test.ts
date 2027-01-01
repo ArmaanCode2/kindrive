@@ -10,6 +10,10 @@ describe('size limits of the build', () => {
     expect(tooBig({ ...today, 'assets/porsche-A.js': 200_000 }, []).join()).toMatch(/porsche-A\.js: 200 kB, at most 175/);
     expect(tooBig({ ...today, 'assets/surprise-A.js': 300_000 }, []).join()).toMatch(/surprise/);
   });
+  it('the main file and the light that was taken out of it count together', () => {
+    expect(tooBig({ 'assets/main-A.js': 242_000, 'assets/worldShading-A.js': 30_000 }, [])).toEqual([]);
+    expect(tooBig({ 'assets/main-A.js': 275_000, 'assets/worldShading-A.js': 30_000 }, []).join()).toMatch(/305 kB, at most 300/);
+  });
   it('count the biggest car one can have chosen: it loads with the menu, but the page does not name it', () => {
     expect(firstVisitSize(today, first)).toBe(235_000 + 140_000 + 512_000 + 1_176_000 + 166_000);
   });

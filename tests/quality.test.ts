@@ -7,7 +7,7 @@ import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
 describe('a level lowered in the middle of a drive', () => {
   it('takes the load off but keeps what is compiled into the shaders, also over two steps', () => {
     const mid = withShadersOf(TIERS.mid, TIERS.high), low = withShadersOf(TIERS.low, mid);
-    for (const t of [mid, low]) for (const k of ['hdr', 'bloom', 'shadowMapSize', 'anisotropy'] as const) expect(t[k]).toBe(TIERS.high[k]);
+    for (const t of [mid, low]) for (const k of ['hdr', 'bloom', 'shadowMapSize', 'rich', 'anisotropy'] as const) expect(t[k]).toBe(TIERS.high[k]);
     expect(low).toMatchObject({ name: 'low', targetFps: 30, targetHeight: 720, samples: 0, reflection: 'off', mirrorEveryNFrames: 0, drawDistance: TIERS.low.drawDistance, plants: TIERS.low.plants });
   });
 });
@@ -140,17 +140,17 @@ describe('Governor', () => {
     expect(g.scale).toBeLessThan(start);
   });
 
-  it('on High spares the shade from the depth first, then every second picture of the mirror, and only then the resolution; they come back the other way round', () => {
+  it('on High spares the shade from the depth first, then every second picture of the mirror, then what the cars mirror, and only then the resolution; they come back the other way round', () => {
     const g = new Governor(TIERS.high, true), seen: string[] = [];
     let t = 0;
     const second = (ms: number): void => { for (let i = 0; i < 62; i++) g.sample((t += 1000 / 60), 1000 / 60, ms); const now = `${g.spared} ${g.scale.toFixed(2)}`; if (seen.at(-1) !== now) seen.push(now); };
-    for (let i = 0; i < 4; i++) second(18);
-    expect(seen).toEqual(['1 1.00', '2 1.00', '2 0.92', '2 0.84']);
+    for (let i = 0; i < 6; i++) second(18);
+    expect(seen).toEqual(['1 1.00', '2 1.00', '3 1.00', '4 1.00', '4 0.92', '4 0.84']);
     seen.length = 0;
     for (let i = 0; i < 40; i++) second(5);
     expect(seen.at(-1)).toBe('0 1.00');
-    expect(seen.indexOf('2 1.00')).toBeGreaterThan(seen.indexOf('2 0.89'));
-    expect(seen.indexOf('1 1.00')).toBeGreaterThan(seen.indexOf('2 1.00'));
+    expect(seen.indexOf('4 1.00')).toBeGreaterThan(seen.indexOf('4 0.89'));
+    expect(seen.slice(-4)).toEqual(['3 1.00', '2 1.00', '1 1.00', '0 1.00']);
     // It does not go to and fro: with the shade back a picture takes a tenth longer, which is no reason to spare it again.
     seen.length = 0;
     for (let i = 0; i < 20; i++) second(9.9 * 1.12);
@@ -164,8 +164,25 @@ describe('Governor', () => {
   it('a new tier starts with all it has', () => {
     const g = new Governor(TIERS.high, true);
     feed(g, 200, 1000 / 60, 20);
-    expect(g.spared).toBe(2);
+    expect(g.spared).toBe(3);
     g.setTier(TIERS.high); expect(g.spared).toBe(0);
+  });
+
+  it('a new run tries again what was spared where no timer of the card would ever say that there is time for it', () => {
+    for (const timed of [true, false]) {
+      const g = new Governor(TIERS.high, timed); feed(g, 200, 1000 / 30, 30); const was = g.spared; expect(was).toBeGreaterThan(0);
+      g.newRun(); expect(g.spared).toBe(timed ? was : 0);
+    }
+  });
+
+  it('without reflections there is no live picture to spare', () => {
+    const plain = { ...TIERS.high, reflection: 'off' as const }, g = new Governor(plain, true);
+    feed(g, 400, 1000 / 60, 20);
+    expect(g.spared).toBe(2); expect(g.scale).toBeLessThan(1);
+    const h = new Governor(TIERS.high, true);
+    feed(h, 400, 1000 / 60, 20);
+    expect(h.spared).toBe(4);
+    h.setTier(plain, { keepScale: true }); expect(h.spared).toBe(2);
   });
 
   it('never goes below the tier minimum', () => {

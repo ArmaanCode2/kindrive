@@ -12,6 +12,7 @@ import { MirrorLamps } from './policeMirror';
 import { slotColor } from './playerColors';
 import type { PlayerCarView } from './playerCarView';
 import { isShown } from './playerModels';
+import { CARS_LAYER } from './scene';
 import { lampLevel } from './policeFlash';
 import { BEACONS, lamps, policed } from './policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from './policeKit';
@@ -98,8 +99,9 @@ export class PoliceCars {
     for (const [k, material] of [this.paint, this.faded].entries()) for (const [n, kit] of kits.entries()) {
       const at = CAR_IDS.indexOf(ids[n]); this.kits[at] = kit; this.barHeight = kit.bar.y;
       const im = new THREE.InstancedMesh(kit.mesh, material, SLOTS);
-      im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = this.shadows; im.setColorAt(0, this.c.set(0xffffff));
+      im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = im.receiveShadow = this.shadows; im.setColorAt(0, this.c.set(0xffffff));
       im.layers.mask |= this.layers;
+      im.layers.enable(CARS_LAYER);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       this.scene.add(im); this.meshes[at + k * CAR_IDS.length] = im;
     }
@@ -109,7 +111,7 @@ export class PoliceCars {
 
   setShadows(on: boolean): void {
     this.shadows = on;
-    for (const m of this.meshes) if (m) m.castShadow = on;
+    for (const m of this.meshes) if (m) m.castShadow = m.receiveShadow = on;
   }
 
   /**

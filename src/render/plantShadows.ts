@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sendPart } from './uploads';
 import { TUBE_GLSL } from './worksGlsl';
-import { ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { FAR_PARS, richly, ROAD_LINE_GLSL, SUN_RIM } from './worldShading';
 
 const FLOATS = 12;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */
@@ -30,7 +30,7 @@ attribute vec4 spot; // where it stands, and how wide it is
 attribute vec4 rise; // its height, the slope of the land along x and z, its shape (MAPPED: and it is in the shadow map)
 attribute vec4 stop_; // the way to the road (x, z), and how far that way the shadow may go
 uniform vec3 uSun; // the way to the sun for each metre up; z: there is one
-${ROAD_LINE_GLSL}
+${FAR_PARS}${ROAD_LINE_GLSL}
 varying vec2 vLane;
 varying vec2 vAt;
 varying vec4 vBody; // length of the shadow, width, shape, a number of its own
@@ -40,6 +40,10 @@ void main() {
 	vec2 slope = rise.yz, sun = uSun.xy * uSun.z;
 	vec2 way = - sun * ( rise.x / max( 1.0 - dot( slope, sun ), 0.3 ) );
 	float far = length( way ), length_ = min( far, rise.x * 3.0 );
+	#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
+	// Where the far maps draw all of its shadow the sheet is no longer than the dark round its foot.
+	if ( kdFarOn.x > 0.99 && kdMapped( spot.xyz, rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 && kdMapped( spot.xyz + vec3( way.x, 0.0, way.y ) * ( length_ / max( far, 0.01 ) ), rise.w - 4.0 * step( 3.5, rise.w ) > 2.5 ) > 0.99 ) length_ = 0.0;
+	#endif
 	vec2 ahead = far > 0.01 ? way / far : vec2( 1.0, 0.0 ), side = vec2( - ahead.y, ahead.x );
 	vAt = vec2( mix( - spot.w, max( length_, spot.w ), position.x ), position.z * spot.w * 1.08 );
 	vec2 d = ahead * vAt.x + side * vAt.y;
@@ -53,7 +57,7 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */`
-${TUBE_GLSL}
+${TUBE_GLSL}${FAR_PARS}
 varying vec2 vLane;
 uniform vec3 uSky, uSunlight, uSun;
 uniform float uMapped, uScreen, fogNear, fogFar;
@@ -85,6 +89,9 @@ void main() {
 		vec2 at = ( uMap * vec4( vWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 		drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	}
+	#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
+	if ( kdFarOn.x > 0.0 && hid > 0.0 ) drawn = max( drawn, kdMapped( vWorld, shape > 2.5 ) ); // (and the far maps all of them)
+	#endif
 	vec3 all_ = uSky + uSunlight * ( 1.0 - hid * drawn ), left = uSky * ( 1.0 - under ) + uSunlight * ( 1.0 - hid );
 	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );
 	keep = mix( keep, pow( keep, vec3( 0.4545 ) ), uScreen ); // (straight to the canvas: as below cars)
@@ -111,11 +118,11 @@ export class PlantShadows {
     g.setAttribute('rise', new THREE.InterleavedBufferAttribute(this.data, 4, 4));
     g.setAttribute('stop_', new THREE.InterleavedBufferAttribute(this.data, 4, 8));
     g.instanceCount = 0;
-    this.material = new THREE.ShaderMaterial({
+    this.material = richly(new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    });
+    }));
     this.mesh = new THREE.Mesh(g, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
@@ -125,7 +132,7 @@ export class PlantShadows {
 
   /** The numbers of the shadows below cars: sun, sky, fog and shadow map of the frame (GroundShadows.light keeps them up to date). Nothing is drawn before. */
   share(uniforms: Record<string, THREE.IUniform>): void {
-    this.material.uniforms = { ...uniforms, kdNoise: WORLD.kdNoise };
+    this.material.uniforms = { ...uniforms };
     this.lit = true;
     this.mesh.userData.warm = true;
   }

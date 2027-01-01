@@ -5,12 +5,16 @@ import { fogEnds, type Light } from './atmosphere';
 import type { Tier } from './quality';
 import { Sky } from './sky';
 import { setFogColor } from './tone';
-import { SUN_BOX } from './worldShading';
+import { SUN_BOX, THROWN_FROM } from './worldShading';
 
 /** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
 export const DECOR_LAYER = 1;
 /** What only the sun sees: a car whose seat the camera is in is not drawn, but throws its shadow. */
 export const SHADOW_LAYER = 4;
+/** What the sun's far maps see (farShadows.ts): what stands still in the nearer and in the wide one, and the cars. */
+export const FAR_LAYER = 5, WIDE_LAYER = 6, CARS_LAYER = 7;
+/** And what a car mirrors of the world round it (liveMirror.ts). */
+export const LIVE_LAYER = 8;
 
 export interface RenderContext {
   renderer: THREE.WebGLRenderer;
@@ -19,6 +23,8 @@ export interface RenderContext {
   /** Light from the sky and the ground. */
   ambient: THREE.HemisphereLight;
   sky: Sky;
+  /** How much the far maps of the sun's shadows are there, 0..1 (farShadows.ts). */
+  far: number;
 }
 
 /**
@@ -58,15 +64,27 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
   const sky = new Sky();
   sky.mesh.layers.set(DECOR_LAYER);
   scene.add(sky.mesh);
-  const ctx = { renderer, scene, sun, ambient, sky };
+  const ctx = { renderer, scene, sun, ambient, sky, far: 0 };
   applyTierToScene(ctx, tier);
   return ctx;
 }
 
-/** Shadows are cast around the car, this far from it: a sun lower than SHADOW_LOW would throw them out of that square. */
-const SUN_DISTANCE = 90;
-const SHADOW_LOW = 0.05;
-const SHADOW_FULL = 0.14;
+/** The sun's shadow map sees what stands so far from the car toward the sun. */
+const SUN_DISTANCE = 420;
+/** So high the sun has to stand for shadows (the sine of it), and from there on they are whole. Without the far maps a lower sun would throw them out of the near one's square. */
+const SHADOW_LOW = 0.05, SHADOW_FULL = 0.14, LONG_LOW = 0.01, LONG_FULL = 0.05;
+/**
+ * With the far maps a low sun throws its shadows as if it stood this high (the sine of it): not three times as long as a thing is high, and no longer. As long as they really are,
+ * every hill and every house would take the evening's light off the whole road, and what comes into sight far ahead would darken the land before our car all at once.
+ */
+export { THROWN_FROM };
+/** So much of a low sun gets through them all the same: where a mountain or a street of houses takes it off the whole road, some of the hour's colour is left. */
+const LOW_THROUGH = 0.2;
+/** The way the shadows come from, for the light and how much of the far maps there is. */
+export function thrownFrom(l: Readonly<Light>, far: number, out: THREE.Vector3): THREE.Vector3 {
+  const y = Math.max(l.dirY, THROWN_FROM * far), flat = Math.hypot(l.dirX, l.dirZ) || 1, wide = Math.sqrt(Math.max(0, 1 - y * y)) / flat;
+  return out.set(l.dirX * wide, y, l.dirZ * wide).normalize();
+}
 /** Light weaker than FAINT (a storm at night has 0.03, fog at night 0.07) throws no shadow anybody sees; from there to CLEAR it comes by degrees. */
 const FAINT = 0.08, CLEAR = 0.15;
 /** The square with the shadows lies so far ahead of the car, metres: that is where one looks. 0: round the car. */
@@ -77,8 +95,8 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   const { scene, sun, ambient } = ctx;
   sun.color.setRGB(l.sun[0], l.sun[1], l.sun[2], THREE.LinearSRGBColorSpace);
   sun.intensity = l.sunPower;
-  const high = (l.dirY - SHADOW_LOW) / (SHADOW_FULL - SHADOW_LOW), strong = (l.sunPower - FAINT) / (CLEAR - FAINT);
-  sun.shadow.intensity = Math.min(1, Math.max(0, high)) * Math.min(1, Math.max(0, strong));
+  const low = SHADOW_LOW + (LONG_LOW - SHADOW_LOW) * (ctx.far || 0), full = SHADOW_FULL + (LONG_FULL - SHADOW_FULL) * (ctx.far || 0), high = (l.dirY - low) / (full - low), strong = (l.sunPower - FAINT) / (CLEAR - FAINT);
+  sun.shadow.intensity = Math.min(1, Math.max(0, high)) * Math.min(1, Math.max(0, strong)) * (1 - LOW_THROUGH * (ctx.far || 0) * Math.min(1, Math.max(0, (THROWN_FROM - l.dirY) / 0.18)));
   // Shadows nobody can see are not drawn: a whole pass over cars and trees less, at night under clouds and with a low sun.
   sun.shadow.autoUpdate = sun.shadow.intensity > 0 || sun.shadow.map === null;
   ambient.color.setRGB(l.above[0], l.above[1], l.above[2], THREE.LinearSRGBColorSpace);
@@ -128,7 +146,7 @@ export function followWithSun(ctx: RenderContext, focus: THREE.Vector3, look: TH
   middle.copy(focus);
   if (flat > 0.01) { middle.x += (look.x / flat) * SHADOW_AHEAD; middle.z += (look.z / flat) * SHADOW_AHEAD; }
   // The axes of that camera, as three's lookAt makes them.
-  toSun.set(l.dirX, l.dirY, l.dirZ).normalize();
+  thrownFrom(l, ctx.far || 0, toSun);
   across.set(0, 1, 0).cross(toSun);
   if (across.lengthSq() > 1e-6) {
     across.normalize();

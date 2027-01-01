@@ -25,7 +25,7 @@
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
 import { CAR_IDS, DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
-import { SHAPES } from '../vehicle/shapes';
+import { ORIGIN, SHAPES } from '../vehicle/shapes';
 import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
@@ -52,6 +52,7 @@ import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { AirVolume, volumeLevel } from '../render/airVolume';
 import { shadeStrength } from '../render/depthShade';
+import { Focus, type Subject } from '../render/focus';
 import { GLOSSY } from '../render/paints';
 import { slotColor, soloColor, worn } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
@@ -59,6 +60,7 @@ import { PlayerCarView } from '../render/playerCarView';
 import type { Plates } from '../render/plates';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
+import type { FarShadows } from '../render/farShadows';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, smallPlantsSeen, type RenderContext } from '../render/scene';
 import { fogOver, lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
@@ -72,6 +74,7 @@ import { personShapes, type PersonLevel } from '../render/people';
 import { bringSkin, hasCar as isHere, isPictured, isShown, loadCar, PlayerModel, playerWheel, readyLevel, showCar, shownAs, skinIsAt, steps } from '../render/playerModels';
 import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
+import type { LiveMirror } from '../render/liveMirror';
 import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
@@ -79,7 +82,7 @@ import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
 import { Courier, moving } from '../render/uploads';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
-import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '../render/worldShading';
+import { LAMP, LIT_POSTS, patchSurface, setRichShaders, updateWorks, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
@@ -275,6 +278,9 @@ export class Game {
   /** Rain on the cars themselves. */
   readonly paintWater = new PaintWater();
   readonly reflection: Reflection;
+  /** What stands round the car, for its paint to mirror (liveMirror.ts): a file of its own that comes when High wants it. */
+  private live: LiveMirror | null = null;
+  private liveAsked = false;
   /** Size and lamps of each look of traffic (carModel.ts). */
   private readonly looks = LOOKS.map(trafficCar);
   /** Bonnet and side mirrors of the car the camera sits in, drawn with the world. */
@@ -477,6 +483,10 @@ export class Game {
   private burstPending = false;
   /** The rig follows our ragdoll (E's ragdoll camera). */
   private ragdollCamOn = false;
+  /** What the camera has in focus where nobody drives, and what it is told for that. */
+  private readonly focus = new Focus();
+  private readonly subject: Subject = { kind: null, row: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), half: new THREE.Vector3(), left: 0 };
+  private fieldAsked = false;
   /** The cockpit's steering arms are hidden (we were thrown out of our car). */
   private armsHidden = false;
   private soloResultShown = false;
@@ -557,8 +567,10 @@ export class Game {
     this.air = new AirVolume(renderer);
     this.courier = new Courier(renderer);
     this.picture.setOptions(this.tier);
+    this.bringField();
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
+    setRichShaders(this.tier.rich);
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -586,6 +598,7 @@ export class Game {
     this.hood.setColorAt(0, this.hoodColor);
     moving(this.hood);
     this.hood.frustumCulled = false;
+    this.hood.receiveShadow = true;
     this.hood.visible = false;
     this.hood.renderOrder = -2; // (as in playerCarView.ts)
     this.ctx.scene.add(this.hood);
@@ -669,6 +682,22 @@ export class Game {
       // (Their shader first, or the picture would stand still for it. But they come in any case: a browser may never say that it is done.)
       await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
       this.plates = plates;
+    });
+    this.needFarShadows();
+  }
+
+  /** The sun's shadows far ahead (High), once their file is here. */
+  private farShadows: FarShadows | null = null;
+  private farComing = false;
+  private scaleCap = 1;
+  private needFarShadows(): void {
+    const on = this.tier.shadowMapSize > 0;
+    this.farShadows?.setLevel(this.tier.name, on);
+    if (this.farShadows || this.farComing || !on || this.tier.name !== 'high') return;
+    this.farComing = true;
+    void bring(() => import('../render/farShadows'), ASK_AGAIN_MS).then((m) => {
+      this.farShadows = new m.FarShadows(this.ctx, this.chunks, this.trafficView, [...this.landmarks.meshes, ...this.gate.meshes]);
+      this.farShadows.setLevel(this.tier.name, this.tier.shadowMapSize > 0);
     });
   }
 
@@ -1205,6 +1234,7 @@ export class Game {
 
   /** A new run starts: the moment for what can stall a frame. */
   private settleTier(): void {
+    this.governor.newRun();
     this.raiseTierIfCalm();
     if (this.tierOwesShaders) this.applyTierWith(this.tier.name, this.tierSource, true);
   }
@@ -1238,17 +1268,21 @@ export class Game {
    */
   private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean, underWay = false): void {
     const sameTier = optionOnly && name === this.tier.name;
-    const shadowsBefore = this.tier.shadowMapSize > 0;
+    const shadowsBefore = this.tier.shadowMapSize > 0, richBefore = this.tier.rich;
     const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom, shadeBefore = this.tier.depthShade;
     const full = this.tierFor(name);
     this.tier = underWay ? withShadersOf(full, this.tier) : full;
     this.tierOwesShaders = underWay;
     this.tierSource = source;
+    this.focus.retry();
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
+    this.bringField();
     this.air.setLevel(volumeLevel(this.tier));
     WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
+    setRichShaders(this.tier.rich);
+    this.needFarShadows();
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
     this.chunks.setNearDetail(this.tier.name !== 'low');
@@ -1280,7 +1314,7 @@ export class Game {
       });
     }
     // The recompile would otherwise land on the first crash frame.
-    if (shadowsBefore !== shadows || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
+    if (shadowsBefore !== shadows || richBefore !== this.tier.rich || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
     else if (glowBefore !== this.tier.bloom || (this.tier.depthShade && !shadeBefore)) this.picture.warm(); // (the finish's last pass, with or without the glow, and the shade in corners: else on their first frame)
     this.resize(this.viewport.width, this.viewport.height);
   }
@@ -1294,6 +1328,7 @@ export class Game {
     this.effects.puffs.setLimit(this.tier.puffs);
     this.effects.sparks.setLimit(low ? 80 : SPARKS);
     this.reflection.setLevel(this.tier.reflection);
+    this.bringLive();
     this.shards.setPerBurst(low ? GLASS_SHARDS_LOW : GLASS_SHARDS);
   }
 
@@ -1385,6 +1420,7 @@ export class Game {
 
   /** Settings: the highest render scale the governor may use (0.5..1). */
   setRenderScaleCap(cap: number): void {
+    this.scaleCap = cap;
     this.governor.setScaleCap(cap);
     this.resize(this.viewport.width, this.viewport.height);
   }
@@ -1821,6 +1857,7 @@ export class Game {
     const seenAt = past ? this.slowAt : viewing ? session!.playbackMs / 1000 : tSteady;
     this.lookAtSky(session, viewing, seenAt);
     this.lightScene(cockpitView, viewSeconds);
+    this.aimFocus(session, cockpitView, worldSeconds);
     if (viewing) this.drawHood(cockpitView, watched, shownAs(session!.carOf(watched)));
     else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, shownAs(sim.car.id));
     if (viewing) {
@@ -1905,8 +1942,12 @@ export class Game {
       return;
     }
     this.governor.driving = !paused && this.focusSpeed >= DRIVING_SPEED;
-    // (The blur of a finish costs a little, for a few seconds: no reason to draw less.)
-    if (this.fixedInternalHeight === null && !this.finish.on && this.governor.sample(now, intervalMs, workMs)) {
+    // (The blur of a finish costs a little, for a few seconds: no reason to draw less. What the menu has out of focus is none either, or the drive after it would start with a coarser picture; but
+    // there is room for more with it, if there is without. Where the card does not keep up with it, it goes itself.)
+    const blurs = this.picture.blurs, timed = this.gpuTimer.available, time = 1000 / this.governor.targetFps, most = blurs ? 0.8 * time : Infinity;
+    // (Pictures have to come late, and because of the card: one that idles takes long over each and is in time all the same.)
+    if (blurs) this.focus.weigh(Math.min(intervalMs / 1.3, timed ? this.gpuTimer.lastMs : Infinity), time, intervalMs / 1000);
+    if (this.fixedInternalHeight === null && !this.finish.on && this.governor.sample(now, timed ? intervalMs : Math.min(intervalMs, most), Math.min(workMs, most))) {
       this.resize(this.viewport.width, this.viewport.height);
     }
     const calm = this.calm(now, paused);
@@ -2415,11 +2456,13 @@ export class Game {
     this.landmarks.setLamps(l.lamps);
     this.gate.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
-    this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
+    this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog, this.ctx.far);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
+    // (Medium spares nothing before its picture gets coarser: there that is the sign.)
+    this.farShadows?.update(l, camera, this.sunward, road, this.pos.z + this.originZ, this.originZ, this.governor.spared >= 1 || this.governor.scale < Math.min(this.tier.renderScale, this.scaleCap) - 0.01);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     // (It goes and comes by degrees when the frame rate asks for it: nobody shall see it switched.)
@@ -2486,7 +2529,24 @@ export class Game {
     this.air.render(this.rig.camera, at.x, at.y);
   }
 
+  /** The live picture round the car: High with reflections, and not while a level that needs less has it. */
+  private bringLive(): void {
+    const on = this.tier.name === 'high' && this.tier.reflection === 'scene';
+    this.live?.setOn(on);
+    if (!on || this.liveAsked) return;
+    this.liveAsked = true;
+    void bring(() => import('../render/liveMirror'), ASK_AGAIN_MS).then((m) => {
+      this.live = new m.LiveMirror(this.renderer, { scene: this.ctx.scene, chunks: this.chunks, traffic: this.trafficView, friends: this.remoteViews, built: [...this.landmarks.meshes, ...this.gate.meshes], sea: this.sea.mesh });
+      void this.compileAhead();
+      this.bringLive();
+    });
+  }
+
   private drawReflection(): void {
+    const at = this.seenPos, atZ = at.z + this.originZ;
+    // (Slowly nothing in it is far from where it was; and from the driver's seat one sees of our car only the bonnet.)
+    if (this.live) this.live.perPicture = this.governor.spared >= 3 || this.focusSpeed < 25 || this.rig.mode === 'cockpit' ? 1 : 2;
+    this.live?.update(at, this.originZ, this.sim.road.elevation(atZ), this.sim.road.elevationSlope(atZ), this.governor.spared >= 4 ? 0 : 1, this.frameNow, this.tier.drawDistance);
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
     const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
     beads.x = 0; // (too small to be seen in the road)
@@ -2910,6 +2970,26 @@ export class Game {
     if (rush.z < 0.0005 || dt === 0 || this.rig.standing) rush.z = length;
   }
 
+  /** What blurs the background of the menu and of a crash: a file of its own, asked for once there is a picture it can work on. Its shaders are made beside the page. */
+  private bringField(): void {
+    if (this.fieldAsked || !this.picture.hdr) return;
+    this.fieldAsked = true;
+    void bring(() => import('../render/depthOfField'), ASK_AGAIN_MS).then(async (m) => { const field = new m.DepthOfField(this.renderer); await field.ready(); this.picture.takeField(field); }).catch(() => {}); // (without it all is sharp, as on Low)
+  }
+
+  /** Whether the camera has something in focus: the car on show, or whoever was thrown out of theirs. Not in a drive, for whoever watches either, and not in the first moment of a crash, still behind the wheel. */
+  private aimFocus(session: MultiplayerSession | null, cockpitView: boolean, dt: number): void {
+    const s = this.subject, rig = this.rig, shape = SHAPES[shownAs(this.carView.carId)];
+    s.kind = !this.picture.hdr || cockpitView ? null : this.ragdollCamOn ? 'body' : rig.showing ? 'car' : null;
+    s.left = cockpitView ? 0 : rig.toCome;
+    // (Friends' cars stand in a line behind the first: all of them are on show.)
+    s.row = s.kind === 'car' && session ? Math.max(0, this.friendsParked(session) - (this.ownOnShow(session) ? 0 : 1)) * PARKED_APART : 0;
+    if (s.kind === 'body') rig.crash.sight(s.at); else { s.at.copy(this.pos); s.at.y += shape.height / 2 - ORIGIN; }
+    s.turn.copy(this.rot);
+    s.half.set(shape.width / 2, shape.height / 2, shape.length / 2);
+    this.focus.update(rig.camera, s, dt, this.picture.focus);
+  }
+
   /** How wet the road is there: dry in a tunnel. */
   private wetAt(z: number): number { return this.conditions.wet > 0 ? this.conditions.wet * (1 - coverAt(this.sim.road.seed, z)) : 0; }
 
@@ -2920,6 +3000,7 @@ export class Game {
     if (l.disc < 0.02 || WORLD.kdFine.value === 0) return; // (a level lowered in the middle of a drive keeps its glow, not the shafts)
     cam.updateMatrixWorld();
     if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
+    this.picture.sunUp = Math.min(1, Math.max(0, 0.5 + 0.5 * l.elevation));
     p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);
     sun.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0);
     sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist) * (1 - this.cover) * (1 - (this.mist?.amount ?? 0)); // (in a tunnel the mountain is before it)

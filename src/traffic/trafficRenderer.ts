@@ -36,7 +36,6 @@ export class TrafficRenderer {
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;
-        im.receiveShadow = false;
         if (lod !== 1) im.renderOrder = -1; // before the road: what near ones hide of it is then not worked out
         im.setColorAt(0, this.color.set(0xffffff));
         scene.add(moving(im));
@@ -50,6 +49,9 @@ export class TrafficRenderer {
     this.setShadows(shadows);
   }
 
+  /** The meshes of each look: in some detail, far off, and close by. */
+  get looks(): readonly (readonly THREE.InstancedMesh[])[] { return this.meshes; }
+
   /** The car meshes, near and far versions. */
   get bodies(): readonly THREE.Object3D[] {
     return this.meshes.flat();
@@ -57,7 +59,7 @@ export class TrafficRenderer {
 
   /** Shadow maps on: traffic casts real shadows too. */
   setShadows(shadows: boolean): void {
-    for (const lods of this.meshes) { lods[0].castShadow = shadows; if (lods[2]) lods[2].castShadow = shadows; } // the far ones are outside the shadow map
+    for (const lods of this.meshes) for (const [lod, im] of lods.entries()) { im.receiveShadow = shadows; if (lod !== 1) im.castShadow = shadows; } // (the far ones are outside the shadow map; they catch what falls on its rim)
   }
 
   setDetail(metres: number, close = 0): void {

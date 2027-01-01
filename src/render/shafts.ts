@@ -2,6 +2,8 @@
 // (whatever stands in front of it is dark there) and drawn out away from the sun in two steps, a short one and a long
 // one: 8 samples each look like 64. The idea is from GPU Gems 3, chapter 13. The passes run only while the sun is in or
 // near the picture.
+// And the flare of a wide lens: a thin line of light across the picture through the sun. How much of the sun's disc is to be seen is asked in the picture itself, in a dozen places and at the three corners of the triangle only: a truck, a tree or a post
+// before it takes the flare away.
 import * as THREE from 'three';
 import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 
@@ -49,6 +51,40 @@ void main() {
 	gl_FragColor = vec4( sum / all, 1.0 );
 }`;
 
+/** The flare: how bright; how far the line reaches to each side and how thick it is, in picture heights; the disc is asked at so many places. */
+export const FLARE = { bright: 0.85, long: 0.7, thick: 0.006, looks: 12 } as const;
+const FLARE_VERTEX = /* glsl */`
+uniform sampler2D tFrom;
+uniform vec2 uUsed, uSun;
+uniform float uAspect;
+varying vec2 vUv;
+varying float vShown;
+void main() {
+	vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 1.0, 1.0 );
+	float sum = 0.0;
+	for ( int i = 0; i < ${FLARE.looks}; i ++ ) {
+		float r = 0.017 * sqrt( ( float( i ) + 0.5 ) / ${FLARE.looks.toFixed(1)} ), a = 2.3999632 * float( i );
+		vec2 at = uSun + vec2( cos( a ) / uAspect, sin( a ) ) * r, inside = step( vec2( 0.0 ), at ) * step( at, vec2( 1.0 ) );
+		vec3 c = textureLod( tFrom, min( at, vec2( 0.999 ) ) * uUsed, 0.0 ).rgb;
+		float bright = max( c.r, max( c.g, c.b ) );
+		if ( bright > 0.0 && bright < 1000.0 ) sum += smoothstep( 4.0, 12.0, bright ) * inside.x * inside.y; // (neither the sky round the disc nor the moon is so bright)
+	}
+	vShown = sum / ${FLARE.looks.toFixed(1)};
+}`;
+const FLARE_FRAGMENT = /* glsl */`
+uniform vec2 uSun;
+uniform float uAspect, uFlare;
+varying vec2 vUv;
+varying float vShown;
+void main() {
+	if ( vShown <= 0.002 ) discard;
+	vec2 d = ( vUv - uSun ) * vec2( uAspect, 1.0 );
+	float x = abs( d.x ) * ${(1 / FLARE.long).toFixed(4)}, y = d.y * ${(1 / FLARE.thick).toFixed(2)} / ( 1.0 + 1.5 * exp( - 9.0 * x ) );
+	float line = exp( - 3.2 * x ) * max( 1.0 - x, 0.0 ) / ( 1.0 + y * y );
+	// (Bluish white, whatever colour the sun has, as such lenses do: in its own orange nobody would see it before an orange sky.)
+	gl_FragColor = vec4( ( vec3( 0.85, 1.15, 1.7 ) * line) * vShown * uFlare * ${FLARE.bright.toFixed(3)}, 1.0 );
+}`;
+
 /** How strong the shafts are with the sun at this place on the screen (0..1 inside), 0..1. */
 export function sunShown(x: number, y: number): number {
   const out = Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) - 0.5;
@@ -61,8 +97,11 @@ export class Shafts {
   private b: THREE.WebGLRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
+  /** How much of the flare there is, 0..1: none once the sun is down, when the way to it still points at the horizon and somebody's headlamps may stand there. */
+  up = 1;
   private readonly mask: THREE.ShaderMaterial;
   private readonly out: THREE.ShaderMaterial;
+  private readonly flare: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -72,6 +111,9 @@ export class Shafts {
     });
     this.mask = make(MASK, { uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
     this.out = make(DRAW_OUT, { uStep: { value: 0 }, uFade: { value: 0 } });
+    this.flare = make(FLARE_FRAGMENT, { uUsed: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 }, uFlare: { value: 1 } });
+    this.flare.vertexShader = FLARE_VERTEX;
+    this.flare.blending = THREE.AdditiveBlending;
     this.mesh = new THREE.Mesh(fullscreenTriangle(), this.mask);
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
@@ -115,6 +157,13 @@ export class Shafts {
     o.uStep.value = REACH / SAMPLES;
     o.uFade.value = 0.9 / SAMPLES;
     this.draw(out, a);
+    const f = this.flare.uniforms;
+    f.tFrom.value = picture;
+    f.uUsed.value.copy(used);
+    f.uSun.value.set(sun.x, sun.y);
+    f.uAspect.value = m.uAspect.value;
+    f.uFlare.value = this.up;
+    if (this.up > 0) this.draw(this.flare, a);
     renderer.autoClear = autoClear;
     return a.texture;
   }

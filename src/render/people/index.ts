@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { CHARACTERS_ON, type CharacterId, type LookId } from '../../game/characters';
 import { unpackMesh, type PackedMesh } from '../models/pack';
+import { fleshOf, isFlesh, thinAt } from '../flesh';
 import { ARMS, HEAD, type PersonPack } from './pack';
 
 const FILES: Readonly<Record<CharacterId, () => Promise<{ PERSON: PersonPack }>>> = {
@@ -64,13 +65,14 @@ export function personShapes(look: CharacterId, level: PersonLevel): PersonShape
     index[i * 4] = at(1, i); index[i * 4 + 1] = at(2, i); weight[i * 4 + 1] = at(3, i); weight[i * 4] = 255 - at(3, i);
   }
   const position = new THREE.BufferAttribute(m.p, 3), normal = new THREE.BufferAttribute(m.n, 3, true), color = new THREE.BufferAttribute(lit, 3, true);
+  const skin = [false, true].map((head) => pack.colors.map((c) => isFlesh(c, pack.hand[2], head))), flesh = fleshOf(n, (i) => { const head = at(0, i) === HEAD; return skin[head ? 1 : 0][m.m[i]] ? thinAt(m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2], head) : -1; }, m.p);
   const of = (keep: (part: number) => boolean): THREE.BufferGeometry => {
-    const g = new THREE.BufferGeometry().setAttribute('position', position).setAttribute('normal', normal).setAttribute('color', color), t: number[] = [];
+    const g = new THREE.BufferGeometry().setAttribute('position', position).setAttribute('normal', normal).setAttribute('color', color).setAttribute('flesh', flesh), t: number[] = [];
     for (let i = 0; i < m.t.length; i += 3) if (keep(at(0, m.t[i]))) t.push(m.t[i], m.t[i + 1], m.t[i + 2]);
     return g.setIndex(t);
   };
   const skinned = new THREE.BufferGeometry().setAttribute('position', position).setAttribute('normal', normal).setAttribute('color', new THREE.BufferAttribute(plain, 3, true))
-    .setAttribute('skinIndex', new THREE.BufferAttribute(index, 4)).setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true)).setIndex(new THREE.BufferAttribute(m.t, 1));
+    .setAttribute('flesh', flesh).setAttribute('skinIndex', new THREE.BufferAttribute(index, 4)).setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true)).setIndex(new THREE.BufferAttribute(m.t, 1));
   const shapes: PersonShapes = { full: of((p) => p !== HEAD), torsoLegs: of((p) => p !== HEAD && p !== ARMS), arms: of((p) => p === ARMS), head: of((p) => p === HEAD), skinned };
   return (all[level] = shapes);
 }

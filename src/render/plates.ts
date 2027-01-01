@@ -193,14 +193,15 @@ const FRAGMENT_GLOW = /* glsl */`
 export function plateMaterial(map: THREE.Texture | null): THREE.MeshLambertMaterial {
   const material = patchSurface(new THREE.MeshLambertMaterial({ map, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'paint');
   delete material.defines!.KD_STILL; // (no wheel, and nothing of a police car's paint)
-  const paint = material.onBeforeCompile;
+  material.defines!.KD_PLATE = '';
+  const paint = material.onBeforeCompile, key = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
     paint.call(material, shader, renderer);
     const after = (text: string, name: string, more: string): string => text.replace(`#include <${name}>`, `#include <${name}>\n${more}`), before = (text: string, name: string, more: string): string => text.replace(`#include <${name}>`, `${more}\n#include <${name}>`);
     shader.vertexShader = after(after(after(shader.vertexShader, 'common', VERTEX_PARS), 'beginnormal_vertex', VERTEX_NORMAL), 'begin_vertex', VERTEX_PLACE);
     shader.fragmentShader = before(after(after(shader.fragmentShader.replace('#include <map_fragment>', FRAGMENT_PICTURE), 'common', FRAGMENT_PARS), 'normal_fragment_begin', FRAGMENT_RELIEF), 'opaque_fragment', FRAGMENT_GLOW);
   };
-  material.customProgramCacheKey = () => 'kd-plate';
+  material.customProgramCacheKey = () => `${key.call(material)}-plate`;
   return material;
 }
 
@@ -247,7 +248,7 @@ export class Plates {
     g.setAttribute('plateState', (this.state = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
     g.setAttribute('plateView', (this.view = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
     const im = (this.mesh = moving(new THREE.InstancedMesh(g, plateMaterial(this.picture.texture), most)));
-    im.count = 0; im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
+    im.count = 0; im.visible = im.frustumCulled = im.castShadow = false; im.receiveShadow = true;
     im.renderOrder = -2; // with the cars (playerCarView.ts)
     for (const a of [this.state, this.view]) a.setUsage(THREE.DynamicDrawUsage);
     scene.add(im);

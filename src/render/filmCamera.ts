@@ -102,6 +102,8 @@ export class StartShot {
   private readonly middle = new THREE.Vector3(0, 0.1, 0);
 
   get running(): boolean { return this.far < 1; }
+  /** Share of the way that is still to come. */
+  get left(): number { return 1 - this.far; }
 
   /** Each frame the car is on show: where the camera is, from a car at `pos` that points to `heading`. */
   remember(cam: THREE.PerspectiveCamera, pos: THREE.Vector3, heading: number): void {

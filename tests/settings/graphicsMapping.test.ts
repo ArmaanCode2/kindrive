@@ -193,7 +193,7 @@ function fakeRenderContext(): RenderContext {
   scene.fog = new THREE.Fog(0xffffff, 1, 2);
   scene.background = new THREE.Color();
   const renderer = { shadowMap: { enabled: false, type: THREE.PCFShadowMap } } as unknown as THREE.WebGLRenderer;
-  return { renderer, scene, sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: new Sky() };
+  return { renderer, scene, sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: new Sky(), far: 0 };
 }
 
 describe('picture choices (P7)', () => {

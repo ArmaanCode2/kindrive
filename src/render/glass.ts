@@ -246,7 +246,7 @@ export class WindshieldDecals {
       im.visible = false;
       im.frustumCulled = false;
       im.castShadow = false;
-      im.receiveShadow = false;
+      im.receiveShadow = true;
       im.renderOrder = 2; // after the other windows (1)
       parent.add(moving(im));
       return im;

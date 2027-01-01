@@ -15,6 +15,9 @@ export const mirrored = (o: THREE.Object3D): void => o.traverse((c) => { if (c.l
 export type ReflectionLevel = 'off' | 'lights' | 'scene';
 const SIZE: Record<Exclude<ReflectionLevel, 'off'>, [number, number]> = { lights: [512, 288], scene: [1024, 576] };
 
+/** How many places the card takes together where the road smears the picture. */
+const SMEAR = 8;
+
 export class Reflection {
   private target: THREE.WebGLRenderTarget | null = null;
   private level: ReflectionLevel = 'off';
@@ -41,7 +44,8 @@ export class Reflection {
     if (level === 'scene') this.camera.layers.enable(MIRRORED_LAYER);
     if (level === 'off') return;
     const [w, h] = SIZE[level];
-    this.target = new THREE.WebGLRenderTarget(w, h, { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: true });
+    this.target = new THREE.WebGLRenderTarget(w, h, { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: true,
+      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: SMEAR }); // (the road smears it along the view)
     WORLD.kdMirror.value = this.target.texture;
   }
 
@@ -65,6 +69,7 @@ export class Reflection {
     c.projectionMatrix.copy(main.projectionMatrix);
     c.projectionMatrixInverse.copy(main.projectionMatrixInverse);
     c.updateMatrixWorld();
+    WORLD.kdSmear.value = Math.min(1, renderer.capabilities.getMaxAnisotropy() / SMEAR); // (a card that cannot takes one place only: a short look, or a lamp would be a blob)
     WORLD.kdMirrorView.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     const before = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;

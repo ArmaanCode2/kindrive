@@ -13,7 +13,7 @@ import { SHAPES } from '../vehicle/shapes';
 import { BodyMotion } from './bodyMotion';
 import { isPictured, playerCar, playerWheel, readyLevel, rearWheel, shownAs, type Level } from './playerModels';
 import { worn } from './playerColors';
-import { SHADOW_LAYER } from './scene';
+import { CARS_LAYER, SHADOW_LAYER } from './scene';
 import { coatOf } from './skins/coat';
 import { policed } from './policeGlsl';
 import { moving } from './uploads';
@@ -147,6 +147,8 @@ export class PlayerCarView {
     this.wheelShade.instanceColor = this.wheels.instanceColor;
     this.wheelShade.boundingSphere = this.wheels.boundingSphere;
     this.wheels.add(this.wheelShade);
+    this.body.layers.enable(CARS_LAYER);
+    this.wheels.layers.enable(CARS_LAYER);
     this.shade.layers.set(SHADOW_LAYER);
     this.wheelShade.layers.set(SHADOW_LAYER);
     this.shadows = shadows;
@@ -159,6 +161,7 @@ export class PlayerCarView {
     const own = this.drawn >= SHADE;
     this.body.castShadow = this.wheels.castShadow = this.shadows && own;
     this.shade.castShadow = this.wheelShade.castShadow = this.shadows && !own;
+    this.body.receiveShadow = this.wheels.receiveShadow = this.shadows;
     this.shade.visible = this.wheelShade.visible = this.shadows && !own;
   }
 

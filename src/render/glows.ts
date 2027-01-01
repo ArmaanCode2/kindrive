@@ -70,7 +70,8 @@ void main() {
 		light = smoothstep( 0.0, 0.3, vAt.y ) * ( 1.0 - vAt.y ) * exp( - lobe * lobe ) * ( 0.35 + 1.3 * textureGrad( kdNoise, vGround * vec2( 1.3, 0.3 ), dx * vec2( 1.3, 0.3 ), dy * vec2( 1.3, 0.3 ) ).b );
 	} else {
 		float along = smoothstep( 0.0, 0.18, vAt.y ) * ( 1.0 - vAt.y ) * ( 1.0 - vAt.y );
-		float wide = mix( 0.4, 1.0, vAt.y ), across = max( 1.0 - vAt.x * vAt.x / ( wide * wide ), 0.0 );
+		// (White light reaches further on the side of the verge, as that of all low beams: BEAM in worldShading.ts.)
+		float wide = mix( 0.4, 1.0, vAt.y ), off = vPool.b > 0.4 * vPool.r ? vAt.x + 0.18 * vAt.y : vAt.x, across = max( 1.0 - off * off / ( wide * wide ), 0.0 ) * smoothstep( 1.0, 0.9, abs( vAt.x ) );
 		light = along * across * across;
 	}
 	gl_FragColor = vec4( vPool.rgb * ( light * ( 1.0 - smoothstep( fogNear, fogFar, vFar ) ) ), 1.0 );

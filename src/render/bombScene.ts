@@ -22,6 +22,7 @@ import { INSIDE } from './interior';
 import { slotColor } from './playerColors';
 import { lamps, policed } from './policeGlsl';
 import type { Puffs } from './puffs';
+import { CARS_LAYER } from './scene';
 import type { Sparks } from './sparks';
 import { moving, showInstances } from './uploads';
 import { WORLD } from './worldShading';
@@ -235,6 +236,7 @@ export class BombScene {
     this.solid = solid;
     this.bomb = new THREE.InstancedMesh(shape, paint, 1);
     this.bomb.castShadow = true;
+    this.bomb.layers.enable(CARS_LAYER); // (also in the far maps: what is high in the air has its shadow from there)
     this.pieces = new THREE.InstancedMesh(pieceShape(), paint, PIECES);
     for (const m of [this.bomb, this.pieces]) {
       for (let i = 0; i < m.count; i++) m.setColorAt(i, this.c.setRGB(0, 0, 0)); // (with colours, as the cars: the same shader)

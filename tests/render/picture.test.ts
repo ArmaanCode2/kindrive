@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { speedBlur } from '../../src/render/fullscreen';
 import { shadedPart, shadeStrength } from '../../src/render/depthShade';
+import type { DepthOfField } from '../../src/render/depthOfField';
 import { Picture } from '../../src/render/picture';
 import { TIERS } from '../../src/render/quality';
 
@@ -71,7 +72,17 @@ describe('Picture', () => {
     p.beginWorld(); expect(f.target()!.depthTexture).not.toBeNull(); expect(f.target()!.resolveDepthBuffer).toBe(false); // (three would do all of it: depthShade.ts does what is needed)
     p.endWorld(camera); p.shade = 0.01; p.endWorld(camera); expect(asked).toEqual([]);
     p.shade = 0.6; p.endWorld(camera); expect(asked).toEqual([0.6]);
-    p.setOptions(TIERS.mid); p.beginWorld(); expect(f.target()!.depthTexture).toBeNull(); p.endWorld(camera); expect(asked).toHaveLength(1);
+    p.setOptions(TIERS.mid); p.beginWorld(); expect(f.target()!.resolveDepthBuffer).toBe(false); p.endWorld(camera); expect(asked).toHaveLength(1); // (Medium has the depth for the menu's soft background, and nobody asks for it in a drive)
+  });
+
+  it('blurs what is not in focus only while there is something in focus, from outside, and never together with the blur of a finish', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.25, 480), seen: number[][] = []; let fitted = 0, freed = 0; p.setOptions(TIERS.mid); p.setSize(HD);
+    p.focus.set(5, 10, 0.01); p.finish(false); // (its file is still on the way)
+    p.takeField({ fit: () => { fitted++; }, release: () => { freed++; }, render: (_w: unknown, planes: THREE.Vector3, _u: unknown, w: number, h: number, focus: THREE.Vector3) => { seen.push([planes.x, planes.y, w, h, ...focus.toArray()]); } } as unknown as DepthOfField);
+    p.endWorld(camera); p.finish(false); expect(seen).toEqual([[0.25, 480, 1920, 1080, 5, 10, 0.01]]);
+    p.finish(true); p.mood.x = 0.3; p.finish(false); p.mood.x = 0; p.focus.z = 0; p.finish(false); expect(seen).toHaveLength(1);
+    expect(fitted).toBe(4); // (its targets are made with those of the world, not when they are first needed)
+    p.setSize({ ...HD, height: 900 }); expect(freed).toBeGreaterThan(0);
   });
 
   it('shades the picture up to a little over the horizon, whichever way the camera looks', () => {

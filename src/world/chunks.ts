@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
 import { CONE, CROWN, LUMP, MAPPED, PALM_TOP, PlantShadows, shadowEnd } from '../render/plantShadows';
 import { DECOR_LAYER, SHADOW_AHEAD } from '../render/scene';
-import { REFLECTOR } from '../render/worldShading';
+import { REFLECTOR, SUN_BOX } from '../render/worldShading';
 import { sendPart } from '../render/uploads';
 import { CHUNK, CLOSED, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
@@ -32,8 +32,10 @@ const MOST_AHEAD = 7;
 const BEGIN = 28, PLANT_FROM: readonly number[] = [0, 45, 95, MAX_WOODS, MAX_WOODS + 0.5 * MAX_WOODS * TUFTS_PER_PLACE, MAX_PLANTS];
 /** Its road and land, then what stands there, then the plants. */
 const PIECES = 2 + PLANT_FROM.length - 1;
-/** Shadows of so many trees at once, per kind. */
-const SHADE = 90;
+/** Shadows of so many trees at once, per kind; and with the far maps, for which a tree far off throws its shadow up to our car. */
+const SHADE = 90, SHADE_LONG = 200;
+/** The sun has turned so far that other trees throw their shadows there. */
+const SUN_TURNED = 0.01;
 /** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
 const TURN_CHUNKS_PER_UPDATE = 2;
 
@@ -42,6 +44,8 @@ const NONE = 255;
 const LEVELS: readonly number[] = [3, 3, 2, 1, 1, 2, 1];
 /** The shape of each kind's shadow on the land (plantShadows.ts); tufts of grass throw none. */
 const SHADOWS: readonly number[] = [CONE, CROWN, LUMP, NONE, LUMP, PALM_TOP, CROWN];
+/** Kinds that stand in the sun's shadow map only while there are far ones, too: until then their sheets do. */
+const LOW: readonly number[] = [2, 4, 6];
 /** Trees this near to the rail, and to the camera ahead of it and behind, are drawn in full; the second level reaches this far. */
 const NEAR = { out: 48, ahead: 115, behind: 45 }, MIDDLE = 260;
 /** The levels are chosen again after this many metres. */
@@ -52,7 +56,7 @@ const SMALL_EDGE = 0.5, SMALL_STEP = 10;
 const NO_LAND = (MOST_AHEAD + 2) * CHUNK.length;
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
-interface Chunk {
+export interface Chunk {
   z0: number;
   active: boolean;
   buffers: ChunkBuffers;
@@ -99,6 +103,8 @@ export class ChunkManager {
   private shadows = false;
   private eyeZ = 0;
   private chosenAt = Number.NaN;
+  /** The way to the sun while the far maps are there; y 0: they are not. */
+  private readonly sun = new THREE.Vector3();
   private shadedAt = Number.NaN;
   private readonly counts: number[];
   private readonly plantAt = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 16);
@@ -158,7 +164,7 @@ export class ChunkManager {
     for (const im of this.plants) im.setColorAt(0, this.tint.set(0xffffff));
     this.counts = this.plants.map(() => 0);
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    this.shade = [0, 1, 5].map((kind) => { const im = new THREE.InstancedMesh(shapes[kind][1], unseen, SHADE); im.castShadow = true; im.layers.set(DECOR_LAYER); im.frustumCulled = false; im.count = 0; im.visible = false; im.userData.kind = kind; scene.add(im); return im; });
+    this.shade = [0, 1, 5, 2, 4, 6].map((kind) => { const im = new THREE.InstancedMesh(shapes[kind][Math.min(1, shapes[kind].length - 1)], unseen, SHADE_LONG); im.castShadow = true; im.layers.set(DECOR_LAYER); im.frustumCulled = false; im.count = 0; im.visible = false; im.userData.kind = kind; scene.add(im); return im; });
     this.houses = make(houseGeometry(), townMaterial, HOUSE_BOXES);
     this.houses.setColorAt(0, this.tint.set(0xffffff));
     this.shadows = shadows;
@@ -211,6 +217,9 @@ export class ChunkManager {
     return { plants: LEVELS.map((n, k) => this.plants.slice(this.firstLevel[k], this.firstLevel[k] + n)), lamps: this.lamps, markers: this.markers, railPosts: this.railPosts, houses: this.houses };
   }
 
+  /** The pieces of the road and their land, those in use (`active`) and the others. */
+  get land(): readonly Readonly<Chunk>[] { return this.chunks; }
+
   /** Plants, lamp posts, markers, rail posts and houses. */
   get props(): readonly THREE.InstancedMesh[] {
     return [...this.plants, ...this.all.map((a) => a.mesh)];
@@ -250,6 +259,25 @@ export class ChunkManager {
     this.plantsChanged = true;
     this.packPlants();
     for (const c of this.chunks) c.roadMesh.receiveShadow = c.decorMesh.receiveShadow = receive;
+  }
+
+  /**
+   * Where the light comes from, while the far maps are there (farShadows.ts): the near map then takes every plant whose shadow falls into its square, however long, and the low ones, too.
+   * null: they are not there, and it takes the trees round the car.
+   */
+  setSun(toSun: Readonly<THREE.Vector3> | null): void {
+    const s = this.sun;
+    if (toSun === null ? s.y === 0 : toSun.distanceToSquared(s) < SUN_TURNED * SUN_TURNED) return;
+    if (toSun === null) s.set(0, 0, 0); else s.copy(toSun);
+    this.plantsChanged = true;
+    this.packPlants();
+  }
+
+  /** Whether the shadow of a plant so far from the car falls into the sun's near map: both seen along the light, with room for the way until this is asked again. */
+  private throwsHere(x: number, y: number, z: number, high: number, wide: number): boolean {
+    const s = this.sun, flat = Math.hypot(s.x, s.z) || 1, ax = s.z / flat, az = -s.x / flat, ux = s.y * az, uy = s.z * ax - s.x * az, uz = -s.y * ax;
+    const half = 1.45 * SUN_BOX.half + wide, a = x * ax + z * az, foot = x * ux + y * uy + z * uz, top = foot + high * uy, b = half + CHOOSE_EVERY * Math.abs(uz);
+    return Math.abs(a) < half + CHOOSE_EVERY * Math.abs(az) && Math.max(foot, top) > -b && Math.min(foot, top) < b && x * s.x + y * s.y + z * s.z > -60;
   }
 
   setAhead(metres: number): void {
@@ -451,7 +479,8 @@ export class ChunkManager {
     for (const im of this.shade) im.count = 0;
     // Whose shadow falls into the sun's map, which reaches SHADOW_AHEAD further the way the camera looks.
     const mapFrom = -48 - (this.back ? SHADOW_AHEAD : 0), mapTo = 66 + (this.back ? 0 : SHADOW_AHEAD);
-    const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd;
+    const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd, long = this.sun.y !== 0, most = long ? SHADE_LONG : SHADE;
+    const midX = long ? this.road.lateral(this.lastZ) : 0, midY = long ? this.road.elevation(this.lastZ) : 0, midZ = car + (this.back ? -SHADOW_AHEAD : SHADOW_AHEAD);
     sheets.begin();
     const smallSeen = this.smallSeen, small = this.plantSmall, later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
     for (let i = 0; i < this.plantKind.length; i++) {
@@ -466,8 +495,9 @@ export class ChunkManager {
       for (let j = 0; j < 3; j++) color[k * 3 + j] = tint[i * 3 + j];
       let mapped = 0;
       const by = from[i * 16 + 14] - car;
-      if (this.shadows && out < 26 && by > mapFrom && by < mapTo) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; mapped = MAPPED; }
-      if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], o = i * 16, w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, size.high * from[o + 5], slope[i * 2], slope[i * 2 + 1], SHADOWS[kind] + mapped, end[i * 3], end[i * 3 + 1], end[i * 3 + 2]); }
+      const o = i * 16, tall = this.plantSize[kind].high * from[o + 5];
+      if (this.shadows && (long ? this.throwsHere(from[o + 12] - midX, from[o + 13] - midY, from[o + 14] - midZ, tall, this.plantSize[kind].wide * from[o + 5]) : out < 26 && by > mapFrom && by < mapTo && !LOW.includes(kind))) for (const im of this.shade) if (im.userData.kind === kind && im.count < most) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; mapped = MAPPED; }
+      if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, tall, slope[i * 2], slope[i * 2 + 1], SHADOWS[kind] + mapped, end[i * 3], end[i * 3 + 1], end[i * 3 + 2]); }
     }
     for (let m = 0; m < this.plants.length; m++) {
       const mesh = this.plants[m];
