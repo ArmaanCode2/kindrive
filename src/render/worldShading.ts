@@ -626,17 +626,18 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	#else
 	const float roof = 2.1;
 	#endif
-	vec4 over = vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 );
+	vec4 over = vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 ), there = directionalShadowMatrix[ 0 ] * over;
+	there.xyz /= there.w;
+	rim = min( there.xy, 1.0 - there.xy );
+	float above = min( shown, smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) ) ); // (at the rim of the map that place can lie outside)
 	#ifdef KD_FAR
-	if ( shown < 1.0 ) { beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 1.0 ); over_ = kdFarSun( over.xyz, vec3( 0.0, 1.0, 0.0 ), 0.2 ); }
+	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 1.0 );
+	if ( above < 1.0 ) over_ = kdFarSun( over.xyz, vec3( 0.0, 1.0, 0.0 ), 0.2 );
 	#endif
 	kdUnder = over_;
 	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
-	over = directionalShadowMatrix[ 0 ] * over;
-	over.xyz /= over.w;
-	rim = min( over.xy, 1.0 - over.xy ); // (at the rim of the map the place above the roof can lie outside)
 	vec2 aside = vogelDiskSample( 1, 2, phi ) * ( 0.4 * across );
-	kdUnder = mix( over_, mix( 1.0, 0.5 * ( textureLod( map, vec3( over.xy + aside, over.z ), 0.0 ) + textureLod( map, vec3( over.xy - aside, over.z ), 0.0 ) ), strength ), min( shown, smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) ) ) );
+	kdUnder = mix( over_, mix( 1.0, 0.5 * ( textureLod( map, vec3( there.xy + aside, there.z ), 0.0 ) + textureLod( map, vec3( there.xy - aside, there.z ), 0.0 ) ), strength ), above );
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
 	if ( lit > 3.99 ) return kdInSun = mix( beyond, 1.0, shown ); // most of a car: nothing stands over it
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
@@ -780,6 +781,9 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdOpenSky = 1.0; // how much of the sky lights this place: less in a corner. (The sun and the lamps are not asked.)
 	${WORKS_COLOR}
 	${POLICE_COLOR}
+	#ifdef KD_SKIN
+	if ( kdHole ) discard;
+	#endif
 	#ifdef KD_ROAD
 	#ifdef USE_SHADOWMAP
 	{
@@ -1284,7 +1288,6 @@ const GLOSS_NORMAL = /* glsl */`
 `;
 const SKIN_PLACE = /* glsl */`
 	vec3 kdSeenAt = ( viewMatrix * vec4( vKdWorld, 1.0 ) ).xyz, kdSeenX = dFdx( kdSeenAt ), kdSeenY = dFdy( kdSeenAt );
-	if ( kdHole ) discard;
 `;
 /** The relief of a picture, seen from the camera as `normal` is. (Low has none, and nothing to ask for.) */
 const SKIN_NORMAL = /* glsl */`
