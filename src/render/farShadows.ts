@@ -21,6 +21,8 @@ const NEARER = { half: 90, ahead: 70, before: 460, behind: 260 } as const, WIDE 
 const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048], mid: [1024, 0], low: [0, 0] };
 /** The wide map is drawn again when its middle has moved by so many metres (half a second at 110 km/h; or a turn of the head), when the light has turned by so many radians (a second of a run's clock), and after so many pictures. */
 const WIDE_MOVED = 16, WIDE_TURNED = 0.0013, WIDE_EVERY = 180;
+/** And so many pictures after a new piece of the road has been built: its plants come after its houses. */
+const WIDE_BUILT = 20;
 /** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one when it has moved so much further. */
 const SPARED_EVERY = 3, SPARED_WIDE = 2;
 /** The sun moves all the time in a run whose clock goes on, and the pixels of a map turn with it, round a place on the land near by that is changed after so many metres. */
@@ -91,6 +93,7 @@ class Far {
 export class FarShadows {
   private readonly nearer = new Far(NEARER, [FAR_LAYER, CARS_LAYER, SHADOW_LAYER], WORLD.kdFarMap, WORLD.kdFarAt);
   private readonly wide = new Far(WIDE, [WIDE_LAYER], WORLD.kdWideMap, WORLD.kdWideAt);
+  private readonly maps = [this.nearer, this.wide] as const;
   private readonly one: THREE.Light[] = [];
   private readonly stands: Throw[] = [];
   /** The land and what is built in tunnels and on bridges, one pair for each of the road's chunks. */
@@ -113,10 +116,14 @@ export class FarShadows {
   private readonly lower = { value: 1 };
   private readonly heights = { value: new Float32Array(HEIGHTS.points) };
   private readonly heightsFrom = { value: 0 };
-  /** Where those begin, metres from the beginning of the road. */
+  /** Where those begin, metres from the beginning of the road, and which road it is. */
   private measured = Number.NaN;
+  private road: Road | null = null;
+  /** How often pieces of the road had been built when it was looked at last. */
+  private built = -1;
+  private readonly houses: THREE.InstancedMesh;
 
-  /** `moving`: whatever else throws a shadow of its own there (bridges, gantries). */
+  /** `standing`: whatever else throws a shadow of its own there (bridges, gantries). */
   constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, traffic: TrafficRenderer, standing: readonly THREE.Mesh[]) {
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     // (Materials of their own: with three's one for all it would look up the shader again at each change from many of a thing to a single one.)
@@ -160,6 +167,7 @@ export class FarShadows {
         else { if (level < 2) stand(of, simple, [FAR_LAYER]); stand(of, far, [WIDE_LAYER]); }
       }
     }
+    this.houses = houses;
     stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER], unseen, town);
     stand(lamps, lamps.geometry, [SHADOW_LAYER, FAR_LAYER]);
     for (const lods of traffic.looks) for (const of of lods) stand(of, lods[1].geometry, [CARS_LAYER], both, cars);
@@ -193,7 +201,7 @@ export class FarShadows {
   update(l: Readonly<Light>, camera: THREE.Camera, look: THREE.Vector3, road: Road, carZ: number, originZ: number, spared: boolean): void {
     this.due = 0;
     // The origin has moved: a map drawn before is as good as ever, seen from the new one.
-    if (originZ !== this.originZ && !Number.isNaN(this.originZ)) for (const m of [this.nearer, this.wide]) if (m.drawn) m.matrix.value.multiply(this.shift.makeTranslation(0, 0, originZ - this.originZ));
+    if (originZ !== this.originZ && !Number.isNaN(this.originZ)) for (const m of this.maps) if (m.drawn) m.matrix.value.multiply(this.shift.makeTranslation(0, 0, originZ - this.originZ));
     this.originZ = originZ;
     if (this.nearer.size === 0) return;
     const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFarOn.value;
@@ -215,6 +223,8 @@ export class FarShadows {
     this.sinceWide++;
     if (!spared || this.frames % SPARED_EVERY === 0 || !this.nearer.drawn) { this.due |= 1; this.aim(this.nearer, eye.x + lx * NEARER.ahead, road.elevation(z + lz * NEARER.ahead), z + lz * NEARER.ahead); }
     if (this.wide.size === 0) return;
+    const built = this.houses.instanceMatrix.version;
+    if (built !== this.built) { this.built = built; this.sinceWide = Math.max(this.sinceWide, WIDE_EVERY - WIDE_BUILT); }
     const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at, far_ = spared ? SPARED_WIDE : 1;
     if (!this.wide.drawn || this.sinceWide >= WIDE_EVERY || this.toSun.distanceToSquared(this.wideSun) > (far_ * WIDE_TURNED) ** 2 || Math.abs(wx - at[0]) > far_ * WIDE_MOVED || Math.abs(wz - at[2]) > far_ * WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.wideSun.copy(this.toSun); this.aim(this.wide, wx, road.elevation(wz), wz); }
   }
@@ -223,8 +233,9 @@ export class FarShadows {
   private measure(road: Road, z: number): void {
     const { step, points, behind } = HEIGHTS, from = Math.floor((z - behind) / step) * step;
     this.heightsFrom.value = from - this.originZ;
-    if (from === this.measured) return;
+    if (from === this.measured && road === this.road) return;
     this.measured = from;
+    this.road = road;
     for (let i = 0; i < points; i++) this.heights.value[i] = road.elevation(from + i * step);
   }
 
@@ -248,16 +259,17 @@ export class FarShadows {
     for (const { of, as } of this.stands) { as.count = of.count; as.visible = of.visible && of.count > 0; }
     // Of the land only what can throw a shadow into a map: what lies in it, and toward the sun from there.
     const { toSun } = this, reach = (toSun.z / Math.max(0.01, toSun.y)) * HIGH_LAND, before = Math.min(NEARER.before, Math.max(0, reach)), behind = Math.min(NEARER.before, Math.max(0, -reach));
-    const car = this.carZ, near = this.nearer.at[2], wide = this.wide.at[2];
-    for (const [i, c] of this.chunks.land.entries()) {
-      const { mesh, works } = this.land[i];
+    const car = this.carZ, near = this.nearer.at[2], wide = this.wide.at[2], all = this.chunks.land;
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i], { mesh, works } = this.land[i];
       mesh.visible = c.active;
       works.visible = c.active && c.worksMesh.visible;
       if (!c.active) continue;
-      const a = c.z0, b = c.z0 + CHUNK.length, to = (from: number, half: number): boolean => b > from - half - behind && a < from + half + before;
-      let mask = this.wide.size > 0 && to(wide, WIDE.half) ? 1 << WIDE_LAYER : 0;
-      if (to(near, NEARER.half)) mask |= 1 << FAR_LAYER;
-      if (to(car, 40)) mask |= 1 << SHADOW_LAYER;
+      // (Its ends, as far as its shadow goes.)
+      const from = c.z0 - before, to = c.z0 + CHUNK.length + behind;
+      let mask = this.wide.size > 0 && to > wide - WIDE.half && from < wide + WIDE.half ? 1 << WIDE_LAYER : 0;
+      if (to > near - NEARER.half && from < near + NEARER.half) mask |= 1 << FAR_LAYER;
+      if (to > car - 40 && from < car + 40) mask |= 1 << SHADOW_LAYER;
       mesh.layers.mask = works.layers.mask = mask;
       mesh.position.z = works.position.z = c.decorMesh.position.z;
       mesh.updateMatrixWorld(); works.updateMatrixWorld();
@@ -266,7 +278,7 @@ export class FarShadows {
 
   private draw(draw: THREE.WebGLShadowMap['render'], scene: THREE.Scene, camera: THREE.Camera): void {
     const pass = this.ctx.renderer.shadowMap;
-    for (const m of [this.nearer, this.wide]) {
+    for (const m of this.maps) {
       if (!(this.due & (m === this.nearer ? 1 : 2))) continue;
       if (m === this.nearer) { const { layers } = m.sun.shadow.camera; if (this.spared) { layers.disable(CARS_LAYER); layers.disable(SHADOW_LAYER); } else { layers.enable(CARS_LAYER); layers.enable(SHADOW_LAYER); } }
       this.one[0] = m.sun;

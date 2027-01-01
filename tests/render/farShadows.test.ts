@@ -48,6 +48,11 @@ describe('the far maps', () => {
     const spared = Array.from({ length: 48 }, (_, i) => picture(50 + i, 9, true)).flat(); expect(spared.filter((d) => d === 'nearer')).toHaveLength(16); expect(spared.filter((d) => d === 'wide').length).toBeLessThanOrEqual(3);
     expect(WORLD.kdFarCars.value).toBe(0); picture(99); expect(WORLD.kdFarCars.value).toBe(1);
   });
+  it('the wide one is drawn soon after a new piece of the road is there, standing still or not', () => {
+    const { far, chunks, picture } = setup(); far.setLevel('high', true); for (let i = 0; i < 60; i++) picture(0);
+    chunks.update(120); chunks.update(120);
+    expect(Array.from({ length: 30 }, () => picture(0)).flat().filter((d) => d === 'wide')).toHaveLength(1);
+  });
   it('their pixels stay where they are on the land while the car drives: no edge crawls', () => {
     const { far, picture, road } = setup(); far.setLevel('high', true); picture(0);
     const part = (x: number) => x - Math.floor(x), was = spot(WORLD.kdFarAt.value, road, 120, 0, 2048);
