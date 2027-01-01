@@ -154,7 +154,8 @@ void main() {
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
 		#ifdef USE_SHADOWMAP
-		if ( kdFarCars > 0.0 ) drawn = max( drawn, kdMapped( vKdWorld, true ) );
+		// (Far off one sees mostly the sky in the road, and a shadow is pale on it. A share of the sheet stays below the car, or it would seem to float.)
+		if ( kdFarCars > 0.0 ) drawn = max( drawn, 0.8 * kdMapped( vKdWorld, true ) );
 		#endif
 		float lit = 1.0 - hid * drawn, rest = ( 1.0 - hid ) / max( lit, 0.001 );
 		#ifdef USE_SHADOWMAP
