@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sendPart } from './uploads';
 import { TUBE_GLSL } from './worksGlsl';
-import { FAR_PARS, richly, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { FAR_PARS, richly, ROAD_LINE_GLSL, SUN_RIM } from './worldShading';
 
 const FLOATS = 12;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */

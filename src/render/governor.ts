@@ -1,4 +1,4 @@
-// Keeps the frame rate on target: what is least missed goes first (on High the shade from the depth of the picture, then every
+// Keeps the frame rate on target: what is least missed goes first (on High the shade from the depth of the picture and how fresh the far shadows are, then every
 // second picture of the mirror, then what the cars mirror of the world), then the render resolution comes down, and at its end a lower tier is suggested.
 //
 // With GPU timer queries, "work" is the time the frame actually costs (CPU submission and GPU time).
@@ -43,7 +43,7 @@ export class Governor {
   energySaverHint = false;
   suggestLowerTier = false;
   /**
-   * What is spared before the picture gets coarser, 0: nothing; from 1 on the shade from the depth (depthShade.ts), from 2 on every second picture of the mirror,
+   * What is spared before the picture gets coarser, 0: nothing; from 1 on the shade from the depth (depthShade.ts) and two of three pictures of the far shadows (farShadows.ts), from 2 on every second picture of the mirror,
    * from 3 on most of the work on what the cars mirror, at 4 all of it (liveMirror.ts). Only on a tier that has them.
    */
   spared = 0;

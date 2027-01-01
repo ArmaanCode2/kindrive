@@ -9,7 +9,7 @@ const run = (f: Focus, c: THREE.PerspectiveCamera, s: Subject, seconds: number, 
 describe('what is in focus', () => {
   it('has the whole car sharp, from its first corner to its last, from wherever it is looked at', () => {
     for (const at of [[4, 1, 7], [7, 0.5, 4], [0, 1, 9], [-6, 2, -5]] as const) for (const turned of [0, 0.4, 2]) {
-      const c = camera(...at), s = subject({ turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turned) }), out = run(new Focus(), c, s, 2, new THREE.Vector3());
+      const c = camera(at[0], at[1], at[2]), s = subject({ turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turned) }), out = run(new Focus(), c, s, 2, new THREE.Vector3());
       const look = c.getWorldDirection(new THREE.Vector3());
       for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
         const deep = new THREE.Vector3(x, y, z).multiply(s.half).applyQuaternion(s.turn).sub(c.position).dot(look);

@@ -18,7 +18,7 @@ function setup() {
   const chunks = new ChunkManager(road, { localZ: (z: number) => z - at.origin } as unknown as PhysicsWorld, scene, mat(), mat(), mat(), mat(), mat(), mat(), true);
   chunks.setAhead(600); chunks.update(0);
   const sun = new THREE.DirectionalLight(), drawn: string[] = [];
-  const shadowMap = { enabled: true, autoUpdate: true, render: vi.fn((lights: THREE.Light[]) => { const s = (lights[0] as THREE.DirectionalLight).shadow; drawn.push(lights[0] === sun ? 'near' : s.camera.right > 200 ? 'wide' : 'nearer'); s.updateMatrices(lights[0]); }) };
+  const shadowMap = { enabled: true, autoUpdate: true, render: vi.fn((lights: THREE.Light[], _scene: THREE.Scene, _camera: THREE.Camera) => { const s = (lights[0] as THREE.DirectionalLight).shadow; drawn.push(lights[0] === sun ? 'near' : s.camera.right > 200 ? 'wide' : 'nearer'); s.updateMatrices(lights[0]); }) };
   const ctx = { scene, sun, renderer: { shadowMap }, far: 0 } as unknown as RenderContext;
   const far = new FarShadows(ctx, chunks, new TrafficRenderer(scene, mat() as unknown as THREE.MeshLambertMaterial, 4, true), []);
   const camera = new THREE.PerspectiveCamera(), look = new THREE.Vector3(0, 0, 1);
