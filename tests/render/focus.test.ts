@@ -34,6 +34,8 @@ describe('what is in focus', () => {
       for (let t = 0; t < seconds; t += 1 / 60) { const z = f.update(c, subject({ kind: null, left: 1 - t / seconds }), 1 / 60, out).z; expect(z).toBeLessThanOrEqual(before); before = z; if (1 - t / seconds < 0.25) expect(z).toBe(0); }
     }
     const f = new Focus(), out = run(f, c, subject(), 1, new THREE.Vector3()); expect(f.update(c, subject({ kind: null }), 1 / 60, out).z).toBe(0);
+    // A picture that comes late, as the first of a run does, takes no more of it than a short one.
+    const late = new Focus(), all = run(late, c, subject(), 1, out).z; expect(late.update(c, subject({ kind: null, left: 1 }), 0.8, out).z).toBeGreaterThan(0.8 * all);
   });
 
   it('goes over softly from the car to the body, and blurs less there', () => {

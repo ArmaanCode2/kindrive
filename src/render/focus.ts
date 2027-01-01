@@ -52,8 +52,10 @@ export class Focus {
 
   /** For the picture: the nearest and the farthest that is sharp, m along the view, and the largest circle (0: all is sharp). */
   update(camera: THREE.PerspectiveCamera, s: Subject, dt: number, out: THREE.Vector3): THREE.Vector3 {
-    if (s.kind !== null) this.share = this.tooMuch ? Math.max(0, this.share - dt / TAKES) : Math.min(1, this.share + dt / TAKES);
-    else this.share = Math.min(Math.max(0, this.share - dt / TAKES), Math.max(0, (s.left - GONE_AT) / (1 - GONE_AT)));
+    // (The first picture of a run comes late: all at once it would be a jump.)
+    const step = Math.min(dt, 0.05) / TAKES;
+    if (s.kind !== null) this.share = this.tooMuch ? Math.max(0, this.share - step) : Math.min(1, this.share + step);
+    else this.share = Math.min(Math.max(0, this.share - step), Math.max(0, (s.left - GONE_AT) / (1 - GONE_AT)));
     if (this.share <= 0) { out.z = 0; return out; }
     if (s.kind !== null || s.left > 0) {
       this.look.set(0, 0, -1).applyQuaternion(camera.quaternion);

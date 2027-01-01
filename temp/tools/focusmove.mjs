@@ -1,5 +1,5 @@
 // How the blur of the menu comes and goes: pictures in a row, with the numbers of the focus in each. node temp/tools/focusmove.mjs <name> ; BASE= TIER= SKY= CAR= VIEW=chase|cockpit
-// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat; KEEP=first,step: which of its pictures; SHOT=number of the camera's), still (the menu, pictures 1/30 s apart, and how restless they are; AT=metres: there)
+// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down; EVERY=3: each third picture), crash (from the chase camera or the seat; KEEP=first,step: which of its pictures; SHOT=number of the camera's), still (the menu, pictures 1/30 s apart, and how restless they are; AT=metres: there)
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/focus', name = process.argv[2] ?? 'move', what = process.env.WHAT ?? 'drive', [weather, time] = (process.env.SKY ?? 'clear-day').split('-'); mkdirSync(out, { recursive: true });
@@ -18,7 +18,7 @@ try {
       window.__clock = t; performance.now = now; window.requestAnimationFrame = real; real(window.__cb); return list; }; });
   const place = (z, v, view) => p.evaluate(([z, v, view]) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05); if (view) g.rig.setMode(view); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.58, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: v * Math.sin(2 * turn), vy: 0, vz: v * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, [z, v, view]);
   let list = [];
-  if (what === 'drive') { list = await p.evaluate(async (hurry) => { __app.solo(); if (hurry) __game.simInput.throttle = 1; return __steps(110, 1000 / 60, (i) => i % 10 === 0); }, process.env.HURRY); }
+  if (what === 'drive') { list = await p.evaluate(async ([hurry, every]) => { window.__before = __game.picture.focus.z; __app.solo(); if (hurry) __game.simInput.throttle = 1; return __steps(11 * every + 1, 1000 / 60, (i) => i % every === 0); }, [process.env.HURRY, Number(process.env.EVERY ?? 10)]); }
   else if (what === 'crash') {
     await p.evaluate(() => __app.solo()); await p.waitForTimeout(2500);
     await place(Number(process.env.AT ?? 900), 32, process.env.VIEW ?? 'chase'); await p.waitForTimeout(500);
