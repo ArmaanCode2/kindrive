@@ -34,8 +34,8 @@ const DRAWN = 5;
 const UP = 0.35;
 /** Plants are drawn up to here; over the last part of the way they grow out of the ground. The list is made anew after so many metres. */
 const PLANTS_SEEN = 170, PLANTS_GROW = 60, CHOOSE_EVERY = 6, MOST_PLANTS = 420;
-/** To the side land is drawn that begins within so many metres along the road, and above us what stands this near: what is further off is hidden there, and every piece of it is a draw of its own. */
-const LAND_BESIDE = 110, LAND_ABOVE = 30;
+/** To the side land is drawn that begins within so many metres along the road, and above us what stands this near: what is further off is hardly seen there, and every piece of it is a draw of its own. */
+const LAND_BESIDE = 300, LAND_ABOVE = 30;
 /** Other cars are drawn up to here, so many of one kind at most, and none that is as near as this: that is the car itself. */
 const CARS_SEEN = 70, MOST_CARS = 10, ITSELF = 1.2;
 /** A car on either side hides the wall or the rail from ours if it is no further before or behind it than this. */
