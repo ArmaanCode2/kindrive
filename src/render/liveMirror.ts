@@ -10,6 +10,7 @@
 // The file is loaded when High wants it.
 import * as THREE from 'three';
 import type { TrafficRenderer } from '../traffic/trafficRenderer';
+import { CHUNK } from '../world/chunkGeometry';
 import type { ChunkManager } from '../world/chunks';
 import { TUFT } from '../world/planting';
 import { ROAD } from '../world/road';
@@ -26,13 +27,15 @@ export const LIVE_LAYER = 5;
 const FACES: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[] = [
   [[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]],
 ];
-/** Beside the road everything passes quickly: those two are drawn first. Ahead and behind it hardly moves, and above there is seldom anything: those take turns. */
-const TURNS: readonly number[] = [4, 5, 4, 5, 2];
+/** Whose turn it is, one after the other: beside the road everything passes quickly, ahead and behind it hardly moves, and above there is seldom anything. */
+const TURNS: readonly number[] = [0, 1, 4, 0, 1, 5, 0, 1, 4, 0, 1, 5, 0, 1, 2];
 const DRAWN = 5;
 /** The place it is drawn from is so far over the middle of the car's body, metres. */
 const UP = 0.35;
 /** Plants are drawn up to here; over the last part of the way they grow out of the ground. The list is made anew after so many metres. */
 const PLANTS_SEEN = 170, PLANTS_GROW = 60, CHOOSE_EVERY = 6, MOST_PLANTS = 420;
+/** To the side land is drawn that begins within so many metres along the road, and above us what stands this near: what is further off is hidden there, and every piece of it is a draw of its own. */
+const LAND_BESIDE = 110, LAND_ABOVE = 30;
 /** Other cars are drawn up to here, so many of one kind at most, and none that is as near as this: that is the car itself. */
 const CARS_SEEN = 70, MOST_CARS = 10, ITSELF = 1.2;
 /** A car on either side hides the wall or the rail from ours if it is no further before or behind it than this. */
@@ -72,8 +75,8 @@ function lid(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
 interface StandIn { body: THREE.InstancedMesh; wheels: THREE.InstancedMesh }
 
 export class LiveMirror {
-  /** How many faces are drawn in a picture, the sides first. With less than three the sides take turns, too. */
-  perPicture = 3;
+  /** How many faces are drawn in a picture; the more, the fresher they are. */
+  perPicture = 2;
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly camera = new THREE.PerspectiveCamera(90, 1, 0.4, 600);
   private readonly turns = FACES.map(([to, up]) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...to), new THREE.Vector3(...up))));
@@ -85,7 +88,9 @@ export class LiveMirror {
   /** How far before or behind us the nearest car on either side ends. */
   private readonly beside = [0, 0];
   private readonly houses: THREE.InstancedMesh;
+  /** Land, by pieces; and all of whatever else is built. */
   private readonly land: THREE.Object3D[] = [];
+  private readonly built: THREE.Object3D[];
   private readonly lid = lid();
   private readonly mid = new THREE.Vector3(0, -1e6, 0);
   private readonly p = new THREE.Vector3();
@@ -94,8 +99,6 @@ export class LiveMirror {
   private last = 0;
   private chosenAt = Number.NaN;
   private turn = 0;
-  private side = 0;
-  private alone = 0;
   /** Faces to be drawn yet before it may be shown. */
   private missing = DRAWN;
   private strength = 0;
@@ -108,9 +111,9 @@ export class LiveMirror {
       const kind = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.kind as string | undefined;
       if (kind === 'decor' || kind === 'works') this.land.push(o);
     }
-    this.land.push(...around.built, around.sea);
+    this.built = [...around.built, around.sea];
     scene.add(this.lid);
-    for (const o of this.land) o.layers.enable(LIVE_LAYER);
+    for (const o of this.built) o.layers.enable(LIVE_LAYER);
     shown.lamps.layers.enable(LIVE_LAYER);
     this.houses = shown.houses;
     // Plants by their simplest shape. (Tufts of grass are too small to be seen.)
@@ -194,12 +197,13 @@ export class LiveMirror {
     r.setClearAlpha(0);
     scene.matrixWorldAutoUpdate = false;
     for (const o of this.land) o.updateMatrixWorld();
+    for (const o of this.built) o.updateMatrixWorld();
     u.kdLive.value = null; // (what is being drawn cannot be read; the cars in it mirror what cars always did)
     u.kdLiveMid.value.w = u.kdAirLit.value = u.kdMirrorOn.value = beads.x = 0;
     if (c.far !== far) { c.far = far; c.updateProjectionMatrix(); }
     c.position.copy(this.p);
     for (let i = 0; i < many; i++) {
-      const face = this.next(i, many);
+      const face = this.missing > 0 ? EVERY[DRAWN - this.missing--] : TURNS[this.turn = (this.turn + 1) % TURNS.length];
       t.texture.generateMipmaps = i === many - 1; // (once for all)
       this.inFace(face);
       c.quaternion.copy(this.turns[face]);
@@ -219,13 +223,6 @@ export class LiveMirror {
     u.kdAirLit.value = lit;
     u.kdMirrorOn.value = wet;
     beads.x = water;
-  }
-
-  /** Which face is the i-th of so many in this picture. */
-  private next(i: number, many: number): number {
-    if (this.missing > 0) return EVERY[DRAWN - this.missing--];
-    if (many > 1 ? i < many - 1 : ++this.alone % 3 > 0) return this.side = 1 - this.side;
-    return TURNS[this.turn = (this.turn + 1) % TURNS.length];
   }
 
   /** The plants near by, into the lists of their kinds. */
@@ -315,9 +312,13 @@ export class LiveMirror {
     s.wheels.count = 4;
   }
 
-  /** Only the cars that this face sees are drawn in it: each kind of them is a draw of its own. */
+  /** Only the land and the cars that this face sees are drawn in it: every piece of the one and every kind of the other is a draw of its own. */
   private inFace(face: number): void {
     const [a] = FACES[face], { near } = this;
+    for (const o of this.land) {
+      const from = o.matrixWorld.elements[14] - this.p.z, to = from + CHUNK.length;
+      if (a[2] > 0 ? to > 0 : a[2] < 0 ? from < 0 : Math.max(from, - to) < (a[0] !== 0 ? LAND_BESIDE : LAND_ABOVE)) o.layers.enable(LIVE_LAYER); else o.layers.disable(LIVE_LAYER);
+    }
     for (let k = 0; k < this.cars.length; k++) {
       const { mesh, reach } = this.cars[k];
       let seen = false;
