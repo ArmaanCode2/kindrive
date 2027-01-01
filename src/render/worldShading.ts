@@ -45,9 +45,9 @@ export const BEAM = { edge: 0.046, kink: 0.27, rise: 0.17, spill: 0.1 } as const
  * What really stands round a car, as it mirrors it on High (liveMirror.ts): pixels along one side of its picture, how far from the middle of the road the woods and houses are taken to stand,
  * how much of the made-up dark line at the horizon is left beside it, and from where to where it goes over into what is made up, metres from the car it is drawn for.
  * So that the paint shines as it does under an open sky: what stands there is taken to be about as bright as the sky it hides (`lift`, so many times brighter at most), a part of the sky shines through it (`sky`),
- * it stands out from what is round it by so much more (`crisp`), and this much of the line of light along the shoulder goes where it stands (`shoulder`).
+ * it stands out from what is round it by so much more (`crisp`), and this much of the line of light along the shoulder goes where it stands (`shoulder`). At night it is as dark as the sky or darker, and hides next to nothing (`night`: the part of the sky then).
  */
-export const LIVE = { size: 256, woods: 22, line: 0.5, near: 12, far: 26, lift: 1.08, most: 3.6, sky: 0.38, crisp: 1, shoulder: 0.3 } as const;
+export const LIVE = { size: 256, woods: 22, line: 0.5, near: 12, far: 26, lift: 1.08, most: 3.6, sky: 0.38, night: 0.9, crisp: 1, shoulder: 0.3 } as const;
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
@@ -306,6 +306,7 @@ float kdInSun = 1.0; // how much of the sun gets past whatever stands between (k
 float kdUnder = 1.0; // the same just above the roof: 0 under a bridge, on every side of the car
 /** How much of its surroundings a car mirrors where it lies in a shadow: the less the more sun there is to be shaded from (none in a tunnel, little in rain and by the moon). */
 float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdUnder ) * kdSunShare * min( kdSun.g, 1.0 ); }
+float kdLiveNight() { return min( kdLampColor.g, 1.0 ) * ( 1.0 - kdCover ); }
 float kdLiveHere = 0.0, kdLiveBlur = 0.0, kdLiveHid = 0.0; // how much it counts here, which level of it has pixels as big as the ones it is seen in, and how much of the sky it hid where it was last asked
 #ifdef KD_LIVE
 uniform samplerCube kdLive;
@@ -328,7 +329,8 @@ vec3 kdLiveOver( vec3 c, vec3 up, vec3 d, float rough, float live ) {
 	vec4 seen = textureLod( kdLive, to, level ), wide = textureLod( kdLive, to, max( level, ${(Math.log2(LIVE.size) - 2).toFixed(1)} ) );
 	const vec3 bright = vec3( 0.3, 0.5, 0.2 );
 	float lift = clamp( ${LIVE.lift.toFixed(2)} * dot( up, bright ) * wide.a / max( dot( wide.rgb, bright ), 0.0001 ), 1.0, ${LIVE.most.toFixed(2)} );
-	vec3 sharp = c * ( 1.0 - ${(1 - LIVE.sky).toFixed(2)} * seen.a ) + min( seen.rgb * lift, 4.0 ), soft = c * ( 1.0 - ${(1 - LIVE.sky).toFixed(2)} * wide.a ) + min( wide.rgb * lift, 4.0 );
+	float hides = mix( ${(1 - LIVE.sky).toFixed(2)}, ${(1 - LIVE.night).toFixed(2)}, kdLiveNight() );
+	vec3 sharp = c * ( 1.0 - hides * seen.a ) + min( seen.rgb * lift, 4.0 ), soft = c * ( 1.0 - hides * wide.a ) + min( wide.rgb * lift, 4.0 );
 	kdLiveHid = seen.a * live;
 	return mix( c, max( sharp + ( sharp - soft ) * ${LIVE.crisp.toFixed(2)}, 0.0 ), live );
 }
@@ -1078,7 +1080,7 @@ ${DROPS_SHARE}
 		// (What the lacquer shows of the sky is dark high up and brightest low over the hills, as in a photograph taken with a filter: so the paint keeps its colour on top, and a line of light runs along the shoulder.)
 		vec3 kdSeen = kdPolished( kdR, kdDull ) * mix( 1.0, 0.5, smoothstep( 0.2, 0.75, kdR.y ) );
 		outgoingLight = mix( outgoingLight, kdSeen + kdLampSeen * ( 1.3 - kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.8 ) );
-		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * mix( kdDimmed(), 1.0, kdLiveHere ) * ( 1.0 - ${LIVE.shoulder.toFixed(2)} * kdLiveHid ) * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
+		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * mix( kdDimmed(), 1.0, kdLiveHere ) * ( 1.0 - ${LIVE.shoulder.toFixed(2)} * kdLiveHid * ( 1.0 - kdLiveNight() ) ) * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 1.7, 0.06, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 1300.0, 10.0, kdDull ) ) + ( 1.0 - kdDull ) * ( 0.24 * pow( kdSpec, 150.0 ) + 0.05 * pow( kdSpec, 22.0 ) ) ) );
 		#else
 		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
