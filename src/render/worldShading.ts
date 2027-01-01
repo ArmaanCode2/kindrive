@@ -852,7 +852,6 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#endif
 	#ifdef KD_PERSON
 	if ( kdFlesh * vKdFlesh.x > 0.0 ) outgoingLight += kdOnSkin( diffuseColor.rgb, kdN, kdV, kdSunHere, reflectedLight.indirectDiffuse, kdHeight );
-	if ( kdFlesh > 1.5 ) outgoingLight = mix( vec3( 0.03, 0.05, 0.2 ), vec3( 0.5, vKdFlesh.y, 0.0 ), vKdFlesh.x ); // DEBUG
 	#endif
 	#ifdef KD_WORKS
 	outgoingLight += kdBurns > 0.0 ? vec3( 3.2, 2.75, 2.1 ) * kdBurns : vec3( 0.25, 1.0, 0.5 ) * - kdBurns;

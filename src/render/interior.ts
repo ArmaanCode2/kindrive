@@ -147,7 +147,7 @@ export function interiorMaterial(side: THREE.Side = THREE.FrontSide, moves = fal
 }
 
 /**
- * People in the seats, and the hands and arms of whoever drives, are drawn without lamps: their light is painted on. Where they are skin (flesh.ts) the edge of that light turns red,
+ * People in the seats, and the hands and arms of whoever drives, are drawn without lamps: their light is painted on. Where they are skin (flesh.ts) it gets darker and redder away from the windows,
  * the sun that comes in through the glass shines through ears and finger tips and round whatever it falls on, and the sky lies on it as a faint shine.
  */
 export function withSkin(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
@@ -165,14 +165,13 @@ export function withSkin(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
 		// (In the axes of the car.)
 		vec3 n = normalize( vKdLooks * uTurn ), at = uEyeIn + vKdFromEye * uTurn, v = normalize( - vKdFromEye * uTurn );
 		if ( kdTubes > 0.0 ) kdEnter( uLane + at.xz, 0.9 );
-		// The painted light is weak on its far side: there, what light there is has come through the skin.
-		float lit = smoothstep( -0.75, 0.55, dot( n, vec3( 0.251, 0.902, 0.351 ) ) ), d = dot( n, uSunIn ), flat_ = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
-		vec3 more = outgoingLight * mix( vec3( -0.2, -0.36, -0.42 ), vec3( 0.04, 0.02, 0.01 ), lit );
+		// The light comes in through the windscreen and the sides, as on the leather beside it, and where there is less of it, it has come through the skin.
+		float lit = min( 0.24 + 0.72 * max( dot( n, vec3( 0.0, 0.5, 0.866 ) ), 0.0 ) + 0.5 * max( n.y, 0.0 ) + 0.18 * abs( n.x ), 1.1 ), d = dot( n, uSunIn ), flat_ = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
+		vec3 more = outgoingLight * ( pow( vec3( lit ), vec3( 0.62, 1.0, 1.15 ) ) - 1.0 );
 		if ( kdDisc > 0.0 && uSunIn.y > 0.0 ) more += vColor.rgb * kdSun * ( 0.5 * kdDisc * kdSunShare * kdThroughGlass( at ) ) * ( kdSeeped( d ) + 0.5 * max( d, 0.0 ) );
 		flat_ *= flat_;
-		more += uInside * ( 0.012 + 0.09 * flat_ * flat_ );
+		more += uInside * ( 0.002 + 0.05 * flat_ * flat_ ); // (more of it lies on dark skin like chalk)
 		outgoingLight += more * ( kdFlesh * vKdFlesh.x );
-		if ( kdFlesh > 1.5 ) outgoingLight = mix( vec3( 0.03, 0.05, 0.2 ), vec3( 0.5, vKdFlesh.y, 0.0 ), vKdFlesh.x ); // DEBUG
 	}
 	#include <opaque_fragment>`);
   };

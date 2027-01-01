@@ -4,8 +4,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CHARACTERS_ON, LOOK_IDS, type CharacterId } from '../../src/game/characters';
 import { buildAvatarGeometries } from '../../src/render/avatar';
 import { isFlesh } from '../../src/render/flesh';
+import { withSkin } from '../../src/render/interior';
 import { isCharacter, loadPerson, personPack, personShapes } from '../../src/render/people';
 import { personMesh, skinnedPerson } from '../../src/render/person';
+import { patchSurface, WORLD } from '../../src/render/worldShading';
 
 const WHO = LOOK_IDS.filter(isCharacter) as CharacterId[];
 /** Khaki and brass that nobody wears on the head, where more counts as skin. */
@@ -14,6 +16,16 @@ const marks = (g: THREE.BufferGeometry): { at: THREE.Vector3; skin: number; thin
   const p = g.getAttribute('position'), f = g.getAttribute('flesh'), used = new Set<number>(g.index!.array as unknown as number[]); expect(f.count).toBe(p.count);
   return [...used].map((i) => ({ at: new THREE.Vector3().fromBufferAttribute(p, i), skin: f.getX(i), thin: f.getY(i), x: f.getZ(i) * 2 - 1, z: f.getW(i) * 2 - 1 }));
 };
+
+describe('the shaders', () => {
+  it('find every place in three\'s own that they add to, in the world and in the seats, and say what Low leaves out', () => {
+    const world = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'person'), seats = withSkin(new THREE.MeshBasicMaterial({ vertexColors: true })), of = (m: THREE.Material, lib: { vertexShader: string; fragmentShader: string }) => { const s = { uniforms: {} as Record<string, unknown>, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }; m.onBeforeCompile(s as never, null as never); return s; };
+    for (const s of [of(world, THREE.ShaderLib.lambert), of(seats, THREE.ShaderLib.basic)]) {
+      expect(s.vertexShader).toContain('vKdFlesh = vec3( flesh.xy'); expect(s.fragmentShader).toContain('kdFlesh * vKdFlesh.x > 0.0'); expect(s.fragmentShader).toContain('vec3 kdSeeped('); expect(s.uniforms.kdFlesh).toBe(WORLD.kdFlesh);
+    }
+    expect(seats.customProgramCacheKey()).not.toBe(world.customProgramCacheKey());
+  });
+});
 
 describe('the driver', () => {
   it('has skin on head and neck, without hair, eyes and mouth, and nowhere on the suit; the ears are thin', () => {

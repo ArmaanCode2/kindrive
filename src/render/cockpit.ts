@@ -15,7 +15,7 @@ import type { CarInside, Glass, P3 } from './cars/inside';
 import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
-import { fleshOf, isFlesh } from './flesh';
+import { FINGERS, fleshOf, isFlesh } from './flesh';
 import { INSIDE, interiorMaterial, withSkin } from './interior';
 import { leanBack, newPosture, posture, tubOf } from './lookRound';
 import { unpackMesh } from './models/pack';
@@ -105,7 +105,7 @@ function grip(car: CarId, angle: number, r: number, colors: readonly number[]): 
     col[i * 3] = q.r * k; col[i * 3 + 1] = q.g * k; col[i * 3 + 2] = q.b * k;
   }
   const bare = colors.map((x) => isFlesh(x, colors[2], false));
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(nn, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3)).setAttribute('flesh', fleshOf(n, (i) => { const k = Math.min(2, m.m[i]); return bare[k] ? [0, 0.4, 0.5][k] : -1; })).setIndex(t);
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(nn, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3)).setAttribute('flesh', fleshOf(n, (i) => { const k = Math.min(2, m.m[i]); return bare[k] ? [0, 0.6 * FINGERS, FINGERS][k] : -1; })).setIndex(t);
   return g.toNonIndexed().applyMatrix4(turn.setPosition(Math.cos(angle) * r, Math.sin(angle) * r, 0));
 }
 

@@ -29,8 +29,8 @@ describe('patchSurface', () => {
     expect(shader.uniforms.kdWet).toBe(WORLD.kdWet);
   });
   it('gives every kind of surface its own program', () => {
-    const keys = (['road', 'decor', 'works', 'prop', 'paint', 'traffic', 'glass', 'screen', 'faded'] as const).map((k) => compile(k).m.customProgramCacheKey());
-    expect(new Set(keys).size).toBe(9);
+    const keys = (['road', 'decor', 'works', 'prop', 'person', 'paint', 'traffic', 'glass', 'screen', 'faded'] as const).map((k) => compile(k).m.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(10);
   });
   it('dents travel with the colour: front and rear come back out of it, and the paint stays what it was', () => {
     for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (const rear of [0, 0.8, 1]) {
@@ -94,7 +94,7 @@ describe('tunnels and high bridges in the shaders', () => {
     const day = WORLD.kdTubeColor.value.x; updateWorks(road, bridge, 0, 250, 1); expect(WORLD.kdTubeColor.value.x).toBeGreaterThan(day);
   });
   it('every surface asks a uniform first, and what the sea takes from here knows no lane', () => {
-    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky'); }
+    for (const kind of ['road', 'decor', 'prop', 'person', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky'); }
     expect(PARS).toContain(TUBE_GLSL.trim()); expect(PARS.replace(/varying vec2 vKdLane;\n/, '')).not.toContain('vKdLane'); // (sea.ts takes that line out)
     expect((REBASE_DISTANCE / TUBE_LAMP.spacing) % 1).toBe(0); // the lamps stay where they are when the origin moves
   });
@@ -102,7 +102,7 @@ describe('tunnels and high bridges in the shaders', () => {
 
 describe('the shared numbers', () => {
   it('are not hidden by a name of the shader\'s own: it would read that instead, and nobody would be told', () => {
-    for (const kind of ['road', 'prop', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) {
+    for (const kind of ['road', 'prop', 'person', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) {
       const { shader } = compile(kind), all = shader.vertexShader + shader.fragmentShader;
       for (const name of Object.keys(WORLD).filter((n) => new RegExp(`^\\s*uniform [^;]*\\b${n}\\b`, 'm').test(all))) expect(all, `${kind}: ${name}`).not.toMatch(new RegExp(`^(?!\\s*uniform).*\\b(float|int|bool|vec[234])\\s+([^;()]*,\\s*)?${name}\\s*[=;,]`, 'm'));
     }

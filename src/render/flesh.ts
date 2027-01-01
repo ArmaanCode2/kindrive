@@ -13,8 +13,10 @@ export function isFlesh(color: number, skin: number, head: boolean): boolean {
   const a = part(color), b = part(skin), red = a[0] - b[0], yellow = a[1] - b[1], bright = a[2] / b[2], off = Math.abs(red) + Math.abs(yellow);
   return head ? bright > 0.55 && bright < 1.08 && (off < 0.19 || (red > 0 && yellow < 0.01 && yellow > -0.3)) : off < 0.09 && bright > 0.9 && bright < 1.1;
 }
+/** So thin are fingers, beside an ear (1). */
+export const FINGERS = 0.15;
 /** How thin it is at a place of the seated body (seat space), 0..1. All characters have the same ears (tools/models/people/human.mjs), noses and hands. */
-export const thinAt = (x: number, y: number, z: number, head: boolean): number => (head ? Math.max(near(x, 0.079, 0.0715) * near(y - 0.6215, 0.03, 0.038) * near(z - 0.097, 0.024, 0.032), 0.35 * near(z, 0.2, 0.19) * near(y - 0.606, 0.008, 0.016)) : 0.5 * near(z, 0.5, 0.45));
+export const thinAt = (x: number, y: number, z: number, head: boolean): number => (head ? Math.max(near(x, 0.079, 0.0715) * near(y - 0.6215, 0.03, 0.038) * near(z - 0.097, 0.024, 0.032), 0.35 * near(z, 0.2, 0.19) * near(y - 0.606, 0.008, 0.016)) : FINGERS * near(z, 0.5, 0.45));
 
 /** For a shape: skin or not, how thin (-1: no skin), and for thin places of the head which way it is out of the head (`p`: where the points are, seat space): a sun on the other side of it does not reach them. */
 export const fleshOf = (n: number, at: (i: number) => number, p: ArrayLike<number> | null = null): THREE.BufferAttribute => {
@@ -67,7 +69,11 @@ vec3 kdOnSkin( vec3 own, vec3 n, vec3 v, vec3 sun, vec3 sky, float h ) {
 	float gleam = max( dot( n, half_ ) / max( length( half_ ), 0.01 ), 0.0 );
 	gleam *= gleam; gleam *= gleam; gleam *= gleam; gleam *= gleam;
 	flat_ *= flat_;
-	vec3 shine = sun * ( 0.045 * gleam * clamp( d * 4.0, 0.0, 1.0 ) ) + kdSkyAt( reflect( - v, n ) ) * ( open_ * ( 0.015 + 0.16 * flat_ * flat_ ) );
+	// (Skin is no mirror: it has no horizon in it, which drew a line on a cheek in the dusk.)
+	vec3 up = reflect( - v, n );
+	float high = smoothstep( -0.7, 0.7, up.y );
+	up.y = max( up.y, 0.02 );
+	vec3 shine = sun * ( 0.045 * gleam * smoothstep( 0.0, 0.5, d ) ) + kdSkyAt( up ) * ( open_ * high * ( 0.005 + 0.12 * flat_ * flat_ ) );
 	// (And in the shade a face is not grey.)
 	return ( own * inside + sky * vec3( 0.16, 0.02, -0.03 ) * ( 1.0 + vKdFlesh.y ) + shine ) * ( kdFlesh * vKdFlesh.x );
 }
