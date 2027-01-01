@@ -2499,14 +2499,16 @@ export class Game {
     if (!on || this.liveAsked) return;
     this.liveAsked = true;
     void bring(() => import('../render/liveMirror'), ASK_AGAIN_MS).then((m) => {
-      this.live = new m.LiveMirror(this.renderer, { scene: this.ctx.scene, chunks: this.chunks, traffic: this.trafficView, friends: this.remoteViews, built: [...this.landmarks.meshes, ...this.gate.meshes] });
+      this.live = new m.LiveMirror(this.renderer, { scene: this.ctx.scene, chunks: this.chunks, traffic: this.trafficView, friends: this.remoteViews, built: [...this.landmarks.meshes, ...this.gate.meshes], sea: this.sea.mesh });
+      void this.compileAhead();
       this.bringLive();
     });
   }
 
   private drawReflection(): void {
-    const at = this.seenPos;
-    this.live?.update(at, this.originZ, this.sim.road.elevation(at.z + this.originZ), 1, this.frameNow, this.tier.drawDistance);
+    const at = this.seenPos, atZ = at.z + this.originZ;
+    if (this.live) this.live.perPicture = this.governor.spared >= 3 ? 1 : 3;
+    this.live?.update(at, this.originZ, this.sim.road.elevation(atZ), this.sim.road.elevationSlope(atZ), this.governor.spared >= 4 ? 0 : 1, this.frameNow, this.tier.drawDistance);
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
     const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
     beads.x = 0; // (too small to be seen in the road)

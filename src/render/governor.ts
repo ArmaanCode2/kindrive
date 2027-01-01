@@ -1,5 +1,5 @@
 // Keeps the frame rate on target: what is least missed goes first (on High the shade from the depth of the picture, then every
-// second picture of the mirror), then the render resolution comes down, and at its end a lower tier is suggested.
+// second picture of the mirror, then what the cars mirror of the world), then the render resolution comes down, and at its end a lower tier is suggested.
 //
 // With GPU timer queries, "work" is the time the frame actually costs (CPU submission and GPU time).
 // With vsync, an overloaded GPU also falls to exactly half rate, so a steady half rate with low work
@@ -24,8 +24,8 @@ const WINDOW_MS = 1000;
 const DOWN_STEP = 0.08;
 const UP_STEP = 0.05;
 const QUIET_DECISIONS_TO_RAISE = 3;
-/** Steps of `spared`. */
-const SPARE_STEPS = 2;
+/** Steps of `spared`; the last two are there only while cars mirror what stands round them. */
+const SPARE_STEPS = 4, SPARE_WITHOUT_LIVE = 2;
 const FLOOR_DECISIONS_TO_SUGGEST = 3;
 /** Without GPU timing, a p90 frame interval this far over budget means frames are being missed. */
 const MISSED_FRAME_FACTOR = 1.4;
@@ -42,7 +42,10 @@ export class Governor {
   scale: number;
   energySaverHint = false;
   suggestLowerTier = false;
-  /** What is spared before the picture gets coarser, 0: nothing; from 1 on the shade from the depth (depthShade.ts), from 2 on every second picture of the mirror. Only on a tier that has them. */
+  /**
+   * What is spared before the picture gets coarser, 0: nothing; from 1 on the shade from the depth (depthShade.ts), from 2 on every second picture of the mirror,
+   * from 3 on most of the work on what the cars mirror, at 4 all of it (liveMirror.ts). Only on a tier that has them.
+   */
   spared = 0;
   /** Calm for so long that a higher tier would very likely hold (GPU timing only). */
   suggestHigherTier = false;
@@ -77,6 +80,7 @@ export class Governor {
     this.tier = tier;
     if (options?.keepScale) {
       this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
+      this.spared = Math.min(this.spared, this.spares);
       this.suggestLowerTier = false;
       this.quietDecisions = this.floorDecisions = 0;
       this.notCalm();
@@ -122,6 +126,11 @@ export class Governor {
 
   private get minScale(): number {
     return Math.min(this.tier.minRenderScale, this.scaleCap);
+  }
+
+  /** How many steps of `spared` this tier has. */
+  private get spares(): number {
+    return !this.tier.depthShade ? 0 : this.tier.reflection === 'scene' ? SPARE_STEPS : SPARE_WITHOUT_LIVE;
   }
 
   private restart(): void {
@@ -189,7 +198,7 @@ export class Governor {
       this.floorDecisions = 0;
       this.quietDecisions++;
       if (this.quietDecisions >= QUIET_DECISIONS_TO_RAISE) {
-        // (First the full resolution, then the mirror and the shade again.)
+        // (First the full resolution, then what was spared, the last first.)
         if (this.scale < this.maxScale - 1e-9) this.scale = Math.min(this.maxScale, this.scale + UP_STEP);
         else if (this.spared > 0) this.spared--;
         this.quietDecisions = 0;
@@ -203,7 +212,7 @@ export class Governor {
 
   private lower(): void {
     this.quietDecisions = 0;
-    if (this.spared < (this.tier.depthShade ? SPARE_STEPS : 0)) { this.spared++; return; }
+    if (this.spared < this.spares) { this.spared++; return; }
     this.scale = Math.max(this.minScale, this.scale - DOWN_STEP);
     if (this.scale <= this.minScale + 1e-9) {
       this.floorDecisions++;

@@ -12,11 +12,12 @@ import * as THREE from 'three';
 import type { TrafficRenderer } from '../traffic/trafficRenderer';
 import type { ChunkManager } from '../world/chunks';
 import { TUFT } from '../world/planting';
+import { ROAD } from '../world/road';
 import { trafficCar, LOOKS } from './carModel';
 import type { PlayerCarView } from './playerCarView';
 import { playerCar, playerWheel } from './playerModels';
 import { moving, showInstances } from './uploads';
-import { LIVE, WORLD } from './worldShading';
+import { LIVE, ROAD_LINE_GLSL, WORLD } from './worldShading';
 
 /** What this picture is made of has it, and nothing else. */
 export const LIVE_LAYER = 5;
@@ -25,8 +26,8 @@ export const LIVE_LAYER = 5;
 const FACES: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[] = [
   [[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]],
 ];
-/** Whose turn it is, one after the other: beside the road everything passes quickly, ahead and behind it hardly moves, and above there is seldom anything. */
-const TURNS: readonly number[] = [0, 1, 4, 0, 1, 5, 0, 1, 2];
+/** Beside the road everything passes quickly: those two are drawn first. Ahead and behind it hardly moves, and above there is seldom anything: those take turns. */
+const TURNS: readonly number[] = [4, 5, 4, 5, 2];
 const DRAWN = 5;
 /** The place it is drawn from is so far over the middle of the car's body, metres. */
 const UP = 0.35;
@@ -34,6 +35,8 @@ const UP = 0.35;
 const PLANTS_SEEN = 170, PLANTS_GROW = 60, CHOOSE_EVERY = 6, MOST_PLANTS = 420;
 /** Other cars are drawn up to here, so many of one kind at most, and none that is as near as this: that is the car itself. */
 const CARS_SEEN = 70, MOST_CARS = 10, ITSELF = 1.2;
+/** A car on either side hides the wall or the rail from ours if it is no further before or behind it than this. */
+const BESIDE = 12;
 /** Further than this in one picture nobody drives: it is another place. */
 const CUT = 12;
 /** Milliseconds in which it comes and goes. */
@@ -48,24 +51,42 @@ export interface AroundCar {
   friends: readonly (PlayerCarView | null)[];
   /** Bridges, signs and gates. */
   built: readonly THREE.Object3D[];
+  sea: THREE.Object3D;
+}
+
+/** The road is not in the picture, and through the hole it leaves one would see the sea far below: a lid of nothing lies on it there, so long to either end, metres. */
+const LID = 80;
+function lid(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * ROAD.outerEdge, 2 * LID, 1, 20).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { kdRoadAt: WORLD.kdRoadAt, kdRoadFrom: WORLD.kdRoadFrom, at: { value: new THREE.Vector3() } }, side: THREE.DoubleSide, blending: THREE.NoBlending,
+    vertexShader: `${ROAD_LINE_GLSL}uniform vec3 at;\nvoid main() { float z = at.z + position.z; gl_Position = projectionMatrix * viewMatrix * vec4( kdRoadX( z ) + position.x, at.y + at.x * position.z, z, 1.0 ); }`,
+    fragmentShader: 'void main() { gl_FragColor = vec4( 0.0 ); }',
+  }));
+  m.frustumCulled = m.matrixAutoUpdate = m.visible = false;
+  m.userData.warm = true;
+  m.layers.set(LIVE_LAYER);
+  return m;
 }
 
 /** One friend's car, simple: it lies where the real one does. */
 interface StandIn { body: THREE.InstancedMesh; wheels: THREE.InstancedMesh }
 
 export class LiveMirror {
-  /** How many faces are drawn in a picture; the more, the fresher they are. */
-  perPicture = 2;
+  /** How many faces are drawn in a picture, the sides first. With less than three the sides take turns, too. */
+  perPicture = 3;
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly camera = new THREE.PerspectiveCamera(90, 1, 0.4, 600);
   private readonly turns = FACES.map(([to, up]) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...to), new THREE.Vector3(...up))));
   private readonly plants: { from: readonly THREE.InstancedMesh[]; mesh: THREE.InstancedMesh }[] = [];
-  private readonly cars: { from: readonly THREE.InstancedMesh[]; mesh: THREE.InstancedMesh; reach: number }[] = [];
+  private readonly cars: { from: readonly THREE.InstancedMesh[]; mesh: THREE.InstancedMesh; reach: number; wide: number }[] = [];
   private readonly friends: (StandIn | null)[] = [];
   /** Where each of the cars shown stands from here, and how far it reaches: x y z and that, by kind. */
   private readonly near: Float32Array;
+  /** How far before or behind us the nearest car on either side ends. */
+  private readonly beside = [0, 0];
   private readonly houses: THREE.InstancedMesh;
   private readonly land: THREE.Object3D[] = [];
+  private readonly lid = lid();
   private readonly mid = new THREE.Vector3(0, -1e6, 0);
   private readonly p = new THREE.Vector3();
   private originZ = 0;
@@ -73,6 +94,10 @@ export class LiveMirror {
   private last = 0;
   private chosenAt = Number.NaN;
   private turn = 0;
+  private side = 0;
+  private alone = 0;
+  /** Faces to be drawn yet before it may be shown. */
+  private missing = DRAWN;
   private strength = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly around: AroundCar) {
@@ -83,7 +108,8 @@ export class LiveMirror {
       const kind = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.kind as string | undefined;
       if (kind === 'decor' || kind === 'works') this.land.push(o);
     }
-    this.land.push(...around.built);
+    this.land.push(...around.built, around.sea);
+    scene.add(this.lid);
     for (const o of this.land) o.layers.enable(LIVE_LAYER);
     shown.lamps.layers.enable(LIVE_LAYER);
     this.houses = shown.houses;
@@ -96,7 +122,7 @@ export class LiveMirror {
     const bodies = traffic.bodies as readonly THREE.InstancedMesh[];
     for (const look of LOOKS) {
       const car = trafficCar(look), shapes = [car.near, car.far, car.close];
-      this.cars.push({ from: bodies.filter((b) => shapes.includes(b.geometry)), mesh: this.standIn(car.far, bodies[0].material as THREE.Material, MOST_CARS), reach: car.length / 2 + 0.5 });
+      this.cars.push({ from: bodies.filter((b) => shapes.includes(b.geometry)), mesh: this.standIn(car.far, bodies[0].material as THREE.Material, MOST_CARS), reach: car.length / 2 + 0.5, wide: car.width / 2 });
     }
     this.near = new Float32Array(this.cars.length * MOST_CARS * 3);
   }
@@ -122,10 +148,10 @@ export class LiveMirror {
   }
 
   /**
-   * Draw what is due round the car at `pos` (the middle of its body). `share` 0..1: how much of it is wanted; `now` in ms; `far`: how far one sees; `roadY`: the height of the road there.
+   * Draw what is due round the car at `pos` (the middle of its body). `share` 0..1: how much of it is wanted; `now` in ms; `far`: how far one sees; `roadY`: the height of the road there, `slope`: how it rises along +z.
    * Before the picture of the world, when everything has its place in it.
    */
-  update(pos: THREE.Vector3, originZ: number, roadY: number, share: number, now: number, far: number): void {
+  update(pos: THREE.Vector3, originZ: number, roadY: number, slope: number, share: number, now: number, far: number): void {
     const u = WORLD, step = Math.min(1, Math.max(0, now - this.last) / FADE), to = this.on ? share : 0;
     this.last = now;
     if (to <= 0 && this.strength <= 0) { if (this.target && !this.on) this.release(); u.kdLiveMid.value.w = 0; this.mid.y = -1e6; return; }
@@ -141,18 +167,23 @@ export class LiveMirror {
     this.p.y += UP;
     const cut = this.p.distanceToSquared(this.mid) > CUT * CUT;
     this.mid.copy(this.p);
-    if (this.on) {
+    if (this.on || this.target) {
       this.target ??= new THREE.WebGLCubeRenderTarget(LIVE.size, {
         type: THREE.HalfFloatType, format: THREE.RGBAFormat, colorSpace: THREE.LinearSRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false,
       });
       this.choosePlants();
       this.chooseCars();
-      this.draw(this.target, cut ? DRAWN : Math.min(DRAWN, this.perPicture), far);
+      u.kdLiveRoad.value = roadY;
+      this.lid.material.uniforms.at.value.set(slope, roadY, this.p.z);
+      this.lid.visible = this.around.sea.visible;
+      // (While nobody sees it there is no hurry; at another place all of it is wanted at once.)
+      if (cut) this.missing = DRAWN;
+      this.draw(this.target, this.missing > 0 && this.strength > 0 ? DRAWN : this.perPicture, far);
       u.kdLive.value = this.target.texture;
     }
+    if (this.missing > 0) return;
     this.strength += Math.min(step, Math.max(-step, to - this.strength));
     u.kdLiveMid.value.set(this.p.x, this.p.y, this.p.z, this.strength);
-    u.kdLiveRoad.value = roadY;
   }
 
   private draw(t: THREE.WebGLCubeRenderTarget, many: number, far: number): void {
@@ -168,7 +199,7 @@ export class LiveMirror {
     if (c.far !== far) { c.far = far; c.updateProjectionMatrix(); }
     c.position.copy(this.p);
     for (let i = 0; i < many; i++) {
-      const face = many === DRAWN ? EVERY[i] : TURNS[this.turn = (this.turn + 1) % TURNS.length];
+      const face = this.next(i, many);
       t.texture.generateMipmaps = i === many - 1; // (once for all)
       this.inFace(face);
       c.quaternion.copy(this.turns[face]);
@@ -177,6 +208,7 @@ export class LiveMirror {
       u.kdLiveFrom.value[face].copy(this.p);
     }
     t.texture.generateMipmaps = true;
+    this.lid.visible = false;
     for (const { mesh } of this.cars) mesh.visible = false;
     for (const s of this.friends) if (s) s.body.visible = s.wheels.visible = false;
     scene.matrixWorldAutoUpdate = true;
@@ -187,6 +219,13 @@ export class LiveMirror {
     u.kdAirLit.value = lit;
     u.kdMirrorOn.value = wet;
     beads.x = water;
+  }
+
+  /** Which face is the i-th of so many in this picture. */
+  private next(i: number, many: number): number {
+    if (this.missing > 0) return EVERY[DRAWN - this.missing--];
+    if (many > 1 ? i < many - 1 : ++this.alone % 3 > 0) return this.side = 1 - this.side;
+    return TURNS[this.turn = (this.turn + 1) % TURNS.length];
   }
 
   /** The plants near by, into the lists of their kinds. */
@@ -221,8 +260,10 @@ export class LiveMirror {
   /** The other cars near by: where they are now. */
   private chooseCars(): void {
     const { x, y, z } = this.p, { friends } = this.around;
+    for (const n of WORLD.kdLiveNext.value) n.z = -1;
+    this.beside[0] = this.beside[1] = BESIDE;
     for (let k = 0; k < this.cars.length; k++) {
-      const { from, mesh } = this.cars[k], to = mesh.instanceMatrix.array, tint = mesh.instanceColor!.array;
+      const { from, mesh, reach, wide } = this.cars[k], to = mesh.instanceMatrix.array, tint = mesh.instanceColor!.array;
       let n = 0;
       for (const im of from) {
         if (!im.visible) continue;
@@ -234,6 +275,7 @@ export class LiveMirror {
           for (let j = 0; j < 3; j++) tint[n * 3 + j] = color[i * 3 + j];
           const q = (k * MOST_CARS + n) * 3;
           this.near[q] = dx; this.near[q + 1] = at[o + 13] + 0.8 - y; this.near[q + 2] = dz;
+          this.stands(dx, dz, wide, reach - 0.5);
           n++;
         }
       }
@@ -242,8 +284,17 @@ export class LiveMirror {
     for (let slot = 0; slot < friends.length; slot++) {
       const view = friends[slot], there = view !== null && view.seen && view.root.visible, d = there ? view.bodyPos.distanceToSquared(this.mid) : 0;
       if (!there || d < ITSELF * ITSELF || d > CARS_SEEN * CARS_SEEN) { const s = this.friends[slot]; if (s) s.body.count = s.wheels.count = 0; continue; }
+      this.stands(view.bodyPos.x - x, view.bodyPos.z - z, 0.92, 2.2);
       this.friend(slot, view);
     }
+  }
+
+  /** A car there, this far to the side and ahead: if none stands nearer on that side, it is the one that hides the wall or the rail from us. */
+  private stands(dx: number, dz: number, wide: number, long: number): void {
+    const side = dx > 0 ? 0 : 1, past = Math.abs(dz) - long;
+    if (Math.abs(dx) < 2 || past > this.beside[side]) return;
+    this.beside[side] = past;
+    WORLD.kdLiveNext.value[side].set(this.p.x + dx - (side === 0 ? wide : - wide), this.p.z + dz, long);
   }
 
   private friend(slot: number, view: PlayerCarView): void {
