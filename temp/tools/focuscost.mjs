@@ -1,5 +1,5 @@
 // What the soft background of the menu (depthOfField.ts) and light through skin (flesh.ts) cost on the graphics card: one page, each switched off and on in turns, so that both see the same computer.
-// BASE=http://127.0.0.1:5173 TIERS=high,mid TURNS=4 SECONDS=2 node temp/tools/focuscost.mjs: the faster quarter of the game's own timer, ms (the card is not ours alone), then the middle of all turns, and the pictures a second without a limit
+// BASE=http://127.0.0.1:5173 TIERS=high,mid TURNS=4 SECONDS=2 ONLY=blur node temp/tools/focuscost.mjs: the faster quarter of the game's own timer, ms (the card is not ours alone), then the middle of all turns, and the pictures a second without a limit
 import { pathToFileURL } from 'node:url';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', turns = Number(process.env.TURNS ?? 4), seconds = Number(process.env.SECONDS ?? 2);
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m, errors = new Set();
@@ -21,6 +21,7 @@ try {
     console.log(tier, await p.evaluate(() => { const w = __game.picture.world; return `${w.width}x${w.height}, scale ${__game.governor.scale.toFixed(2)}`; }));
     for (const [where, part, set] of [['menu', 'blur', ''], ['menu, close to the driver', 'skin', 'const r=__game.rig,u=r.update.bind(r);r.__u=u;r.update=(...a)=>{const k=u(...a),c=r.camera,V=c.position.constructor,on=(x,y,z)=>new V(x,y-0.57,z).applyQuaternion(__game.carView.bodyRot).add(__game.carView.bodyPos);c.position.copy(on(1.5,1.2,0.5));c.lookAt(on(0.36,1.05,-0.1));c.fov=24;c.updateProjectionMatrix();c.updateMatrixWorld();return k}'],
       ['a drive, standing in dense traffic', 'nothing', '__game.rig.update=__game.rig.__u;__app.solo()'], ...(tier === 'mid' ? [['a drive, standing', 'depth', '']] : []), ['a drive from the seat', 'skin', '__game.rig.setMode("cockpit")']]) {
+      if (process.env.ONLY && process.env.ONLY !== part) continue;
       if (set) { await p.evaluate((js) => { eval(js); }, set); await p.waitForTimeout(4000); }
       const on = [], off = [];
       for (let i = 0; i < turns; i++) for (const [list, is] of i % 2 ? [[on, false], [off, true]] : [[off, true], [on, false]]) { const [gpu, fps] = await p.evaluate(([part, is, s]) => { __off[part] = is; if (part === 'depth') __depth(is); return __measure(s); }, [part, is, seconds]); gpu.sort((x, y) => x - y); list.push([gpu[gpu.length >> 2] ?? NaN, fps]); }

@@ -1,6 +1,6 @@
 // What is sharp and what is not (depthOfField.ts), and light through skin: moments of the menu, of a lobby and of a crash, each frozen and drawn once as it is and once with OFF='js' done (its return value: what puts it back); OFFS='[["name","js"],...]': once with each of them.
 // SCENES='[["name","clear-evening",{"at":6,"car":"brz","look":"jett","z":1200,"crash":[2,900],"cam":[...]}],...]'. `at`: seconds of the camera's way round the car; `z`: the car stands there; `crash`: which shot, and how many ms after it; `cam`: angle, height, distance, x, y, z, width in the car's axes instead; `js`: done before the picture (the settings, the size); `size`: of the window.
-// BASE=http://127.0.0.1:5173 TIER=high SIZE=1600x900 COLS=2 UI=1 (the page's own elements too) node temp/tools/focus.mjs <name>: temp/tools/out/focus/<name>.jpg, and the numbers of READ='js' for each; CROP=x,y,width,height: that part of each; ONE=1: each picture in a file of its own, in full size
+// BASE=http://127.0.0.1:5173 TIER=high SIZE=1600x900 COLS=2 UI=1 (the page's own elements too) node temp/tools/focus.mjs <name>: temp/tools/out/focus/<name>.jpg, and the numbers of READ='js' for each; CROP=x,y,width,height: that part of each; DIFF=1: how many pixels are not the same; ONE=1: each picture in a file of its own, in full size
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/focus', name = process.argv[2] ?? 'now', tier = process.env.TIER ?? 'high', [w, h] = (process.env.SIZE ?? '1600x900').split('x').map(Number); mkdirSync(out, { recursive: true });
@@ -8,7 +8,7 @@ const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/n
 const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 try {
   const p = await (await b.newContext({ viewport: { width: w, height: h } })).newPage(); p.setDefaultTimeout(60000); p.on('pageerror', (e) => errors.add(e.message.slice(0, 300))); p.on('console', (e) => { if ((e.type() === 'error' && !/502|Failed to load resource/.test(e.text())) || /THREE/.test(e.text())) errors.add(e.text().slice(0, 1500)); });
-  await p.goto(`${base}/?tier=${tier}&sky=clear-day&seed=${process.env.SEED ?? 1}${process.env.QUERY ?? ''}`); await p.waitForFunction(() => window.__game?.mode === 'menu' && !__game.benchmark);
+  await p.goto(`${base}/?tier=${tier}&sky=clear-day&seed=${process.env.SEED ?? 1}${process.env.QUERY ?? ''}`); await p.waitForFunction(() => window.__game?.mode === 'menu' && !__game.benchmark && __game.canvasSize.x > 0 && __game.renderer.info.render.frame > 20); // (on Low the first picture waits some seconds for the shaders)
   if (process.env.UI !== '1') await p.addStyleTag({ content: '#hud, .settings-gear, #ui, .hud-panel, #run, #overlay { display: none !important }' });
   await p.evaluate(() => {
     const g = __game, r = g.rig, up = r.update.bind(r);
@@ -31,6 +31,7 @@ try {
     } else { await p.evaluate(({ o, weather, time }) => { const g = __game; g.sim.sky = { weather, time }; if (o.z) { __put(o.z); g.parkIdleCar?.call; } }, { o, weather, time }); await p.waitForTimeout(o.wait ?? 2600); }
     const { list, read } = await p.evaluate(async ([what, offs, read]) => { await __hold(); const list = [[what, __draw()]], n = read ? await eval(`(async()=>{${read}})()`) : null; for (const [how, off] of offs) { const back = await eval(`(async()=>{${off}})()`); list.push([`${what}, ${how}`, __draw()]); back?.(); } __go(); return { list, read: n }; }, [what, process.env.OFFS ? JSON.parse(process.env.OFFS) : process.env.OFF ? [['without', process.env.OFF]] : [], process.env.READ ?? '']);
     if (read !== null) console.log(what, JSON.stringify(read));
+    if (process.env.DIFF) for (const [k, u] of list.slice(1)) console.log(k, await p.evaluate(async ([a, b]) => { const of = async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(0, 0, i.width, i.height).data; }, [x, y] = [await of(a), await of(b)]; let n = 0, most = 0; for (let i = 0; i < x.length; i += 4) { const d = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])); if (d) n++; most = Math.max(most, d); } return `${n} of ${x.length / 4} pixels differ, by ${most} of 255 at most`; }, [list[0][1], u]));
     if (process.env.UI === '1') { const f = await p.screenshot({ type: 'png' }); list.push([`${what}, the page`, `data:image/png;base64,${f.toString('base64')}`]); }
     shots.push(...list);
   }
