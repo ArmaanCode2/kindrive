@@ -17,8 +17,8 @@ import { WORLD } from './worldShading';
 
 /** Half the side of the square each map covers, how far its middle lies ahead of the camera, how far toward the sun things still throw shadows into it, and how far it goes on beyond its middle, metres. */
 const NEARER = { half: 90, ahead: 70, before: 460, behind: 260 } as const, WIDE = { half: 320, ahead: 265, before: 700, behind: 700 } as const;
-/** Pixels along a side, for each quality level; 0: that map is not drawn. */
-const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048], mid: [1024, 0], low: [0, 0] };
+/** Pixels along a side, for each quality level; 0: that map is not drawn. (None on Medium: on a chip without memory of its own one of 1024 pixels took a fifth of all pictures.) */
+const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048], mid: [0, 0], low: [0, 0] };
 /** The wide map is drawn again when its middle has moved by so many metres (half a second at 110 km/h; or a turn of the head), when the light has turned by so many radians (a second of a run's clock), and after so many pictures. */
 const WIDE_MOVED = 16, WIDE_TURNED = 0.0013, WIDE_EVERY = 180;
 /** And so many pictures after a new piece of the road has been built: its plants come after its houses. */

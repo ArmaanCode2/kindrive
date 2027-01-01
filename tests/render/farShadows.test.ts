@@ -64,12 +64,12 @@ describe('the far maps', () => {
     at.origin = 1000; far.update(lightAt(9), new THREE.PerspectiveCamera(), new THREE.Vector3(0, 0, 1), road, 5, 1000, false);
     for (const [i, m] of [WORLD.kdFarAt, WORLD.kdWideAt].entries()) expect(spot(m.value, road, 90, 1000, 1).distanceTo(before[i])).toBeLessThan(1e-4);
   });
-  it('they are drawn once in the dark as well, so that no shader is made when the sun comes up; and never on Low or without shadows', () => {
+  it('they are drawn once in the dark as well, so that no shader is made when the sun comes up; and on High only, never without shadows', () => {
     const { far, ctx, picture } = setup(); far.setLevel('high', true);
     expect(picture(0, 20.5, false, 0)).toEqual(['near', 'nearer', 'wide']); expect(picture(1, 20.5, false, 0)).toEqual(['near']);
     far.setLevel('low', true); expect(picture(2)).toEqual(['near']); expect(ctx.far).toBe(0); expect(WORLD.kdFarOn.value.x + WORLD.kdFarOn.value.y).toBe(0);
     far.setLevel('high', false); expect(picture(3)).toEqual(['near']);
-    far.setLevel('mid', true); expect(picture(4)).toEqual(['near', 'nearer']);
+    far.setLevel('mid', true); expect(picture(4)).toEqual(['near']); // (too dear for a chip without memory of its own)
   });
   it('houses are lower in them while the sun is low, so that it reaches the road of a town, and high land is, always', () => {
     const { ctx, far, picture, road } = setup(); far.setLevel('high', true);

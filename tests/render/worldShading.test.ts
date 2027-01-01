@@ -5,7 +5,7 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { BEAM, dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { BEAM, dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, setFarShaders, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { TUBE_GLSL } from '../../src/render/worksGlsl';
 import { lampOff } from '../../src/world/lamps';
 import { firstWorks, workNear } from '../../src/world/works';
@@ -22,6 +22,16 @@ const compile = (kind: SurfaceKind) => {
 };
 
 describe('patchSurface', () => {
+  it('has the far shadows in its shaders only where the level has them, and is made anew when that changes, until it is thrown away', () => {
+    const { m, shader } = compile('road'), key = m.customProgramCacheKey(), was = m.version;
+    expect(shader.fragmentShader).not.toContain('#define KD_FAR');
+    setFarShaders(true);
+    try {
+      expect(m.version).toBeGreaterThan(was); expect(m.customProgramCacheKey()).not.toBe(key);
+      const with_ = compile('town').shader; for (const text of [with_.vertexShader, with_.fragmentShader]) expect(text.startsWith('#define KD_FAR\n')).toBe(true);
+    } finally { m.dispose(); const gone = m.version; setFarShaders(false); expect(m.version).toBe(gone); }
+    expect(m.customProgramCacheKey()).toBe(key);
+  });
   it('finds every place in three\'s Lambert shader it adds to (a new three.js may move them)', () => {
     const { shader } = compile('road');
     for (const text of ['kdPlace', 'vKdLane = vec2( roadX']) expect(shader.vertexShader).toContain(text);

@@ -9,7 +9,7 @@ import type { Road } from '../world/road';
 import type { Light } from './atmosphere';
 import { thrownFrom } from './scene';
 import { sendPart } from './uploads';
-import { LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
+import { asksFar, LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 /** How a car stands on the road, metres. Its middle is the origin, +Z ahead. */
 export interface Stand {
@@ -76,7 +76,6 @@ uniform vec3 uSky, uSunlight; // light of the sky and of the sun on the road
 uniform float uMapped; // the share of the sun's shadow that the shadow map draws, where it reaches
 uniform mat4 uMap; // from the world to the shadow map
 uniform float uLamps, uScreen;
-uniform float kdFarCars; // 1: cars are in the nearer of the far maps
 uniform float fogNear, fogFar;
 varying vec2 vAt;
 varying vec4 vBody, vSize, vFeet;
@@ -153,12 +152,12 @@ void main() {
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
-		#ifdef USE_SHADOWMAP
+		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 		// (Far off one sees mostly the sky in the road, and a shadow is pale on it. A share of the sheet stays below the car, or it would seem to float.)
 		if ( kdFarCars > 0.0 ) drawn = max( drawn, 0.8 * kdMapped( vKdWorld, true ) );
 		#endif
 		float lit = 1.0 - hid * drawn, rest = ( 1.0 - hid ) / max( lit, 0.001 );
-		#ifdef USE_SHADOWMAP
+		#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 		lit = min( lit, kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 ) ); // (in the shadow of a house there is no sun for the car to keep off)
 		#endif
 		all_ += sunlight * lit;
@@ -198,11 +197,11 @@ export class GroundShadows {
     g.setIndex([0, 2, 1, 0, 3, 2]);
     (['place', 'turn', 'size', 'feet'] as const).forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, 4, i * 4)));
     g.instanceCount = 0;
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(g, asksFar(new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }));
+    })));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.visible = false;

@@ -213,13 +213,40 @@ float kdBurnsAt( float z ) {
 }
 `;
 
+/**
+ * The far shadows (farShadows.ts) are in the shaders of the levels that have them, and in no others: switched off by a number alone they still took a fifth of every picture on a chip without memory of its own.
+ * A change makes every shader anew, so it waits for a calm moment (quality.ts, withShadersOf).
+ */
+let far = false;
+const asked = new Set<THREE.Material>();
+export function setFarShaders(on: boolean): void {
+  if (on === far) return;
+  far = on;
+  for (const m of asked) m.needsUpdate = true;
+}
+/** For a material that asks the far maps, when it has its shader: KD_FAR where there are any. */
+export function asksFar<T extends THREE.Material>(material: T): T {
+  const before = material.onBeforeCompile, key = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    if (!far) return;
+    shader.vertexShader = `#define KD_FAR\n${shader.vertexShader}`;
+    shader.fragmentShader = `#define KD_FAR\n${shader.fragmentShader}`;
+  };
+  material.customProgramCacheKey = () => `${key.call(material)}${far ? '-far' : ''}`;
+  asked.add(material);
+  material.addEventListener('dispose', () => asked.delete(material));
+  return material;
+}
+
 /** Over this share of a far map its shadows fade out toward its rim. */
 const FAR_RIM = 0.05;
 /** kdMapped( p, low ): how much of the sun's shadow the far maps draw at the world point p; what is drawn there as a sheet as well goes by as much. `low`: cars, bushes and stones are in the nearer map only. */
 export const FAR_PARS = /* glsl */`
-#ifdef USE_SHADOWMAP
+#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 uniform mat4 kdFarAt, kdWideAt;
 uniform vec4 kdFarOn;
+uniform float kdFarCars; // 1: cars are in the nearer of the far maps
 float kdInMap( vec3 c ) { vec3 r = min( c, 1.0 - c ); return smoothstep( 0.0, ${FAR_RIM.toFixed(2)}, min( min( r.x, r.y ), r.z * 4.0 ) ); }
 float kdMapped( vec3 p, bool low ) {
 	float share = kdFarOn.x > 0.0 ? kdFarOn.x * kdInMap( ( kdFarAt * vec4( p, 1.0 ) ).xyz ) : 0.0;
@@ -232,7 +259,7 @@ float kdMapped( vec3 p, bool low ) {
  * A pixel of the picture covers a long piece of the road far ahead: the four looks are spread over it, or thin shadows would crawl there. All of them lie on the surface itself, so none needs a margin of its own.
  */
 const FAR_SHADOW = /* glsl */`${FAR_PARS}
-#ifdef USE_SHADOWMAP
+#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 uniform sampler2DShadow kdFarMap, kdWideMap;
 float kdFarLooks( sampler2DShadow map, vec3 c, vec3 a, vec3 b ) {
 	return 0.25 * ( textureLod( map, c - 1.5 * a + b, 0.0 ) + textureLod( map, c - 0.5 * a - b, 0.0 ) + textureLod( map, c + 0.5 * a + b, 0.0 ) + textureLod( map, c + 1.5 * a - b, 0.0 ) );
@@ -480,13 +507,17 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	vec2 rim = min( c.xy, 1.0 - c.xy );
 	float shown = c.z > 1.0 ? 0.0 : smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) ), beyond = 1.0;
 	// (Beyond the rim of this map the far ones go on.)
-	#ifdef KD_ROAD
+	#if ! defined( KD_FAR )
+	#elif defined( KD_ROAD )
 	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 );
 	#else
 	if ( shown < 1.0 ) beyond = kdFarSun( vKdWorld, inverseTransformDirection( normalize( vNormal ), viewMatrix ), 0.1 );
 	#endif
 	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
-	if ( kdFarOn.x <= 0.0 && vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is in the maps only where there are far ones: without it the cars on it would throw their shadows into the valley)
+	#ifdef KD_FAR
+	if ( kdFarOn.x <= 0.0 )
+	#endif
+	if ( vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is in the maps only where there are far ones: without it the cars on it would throw their shadows into the valley)
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
@@ -495,12 +526,22 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	${times(5, (i) => `at = c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across );
 	height += 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
 	height += 0.2 * found;
-	float wide = max( min( 0.02 + 0.085 * height / found, 0.42 ) * across, 1.2 / size.x ), lit = 0.0;
+	float soft = min( 0.02 + 0.085 * height / found, 0.42 ), wide = max( soft * across, 1.2 / size.x ), lit = 0.0, far = 0.0, farLit = 1.0;
+	#ifdef KD_FAR
+	// (What stands high has so wide an edge that a dozen looks leave a grain in it. The far map, with its bigger pixels, has it smooth, where it is there and has all of it.)
+	if ( kdFarOn.x > 0.0 && kdFarCars > 0.0 ) far = smoothstep( 0.2, 0.36, soft ) * min( kdFarOn.x / strength, 1.0 );
+	if ( far > 0.0 ) {
+		// (A low light draws its pixels long over the ground: so the looks lie along it, each a pixel from the next.)
+		vec2 flat_ = kdSunDir.xz * inversesqrt( max( dot( kdSunDir.xz, kdSunDir.xz ), 0.0001 ) ) * ( 1.15 * kdFarOn.z );
+		farLit = mix( 1.0, kdFarLooks( kdFarMap, ( kdFarAt * vec4( vKdWorld + kdSunDir * 0.1, 1.0 ) ).xyz, mat3( kdFarAt ) * vec3( flat_.x, 0.0, flat_.y ) / max( kdSunDir.y, 0.34 ), mat3( kdFarAt ) * vec3( - flat_.y, 0.0, flat_.x ) ), strength );
+		if ( far >= 1.0 ) return kdInSun = mix( beyond, farLit, shown );
+	}
+	#endif
 	// (Medium, with the smaller map, looks at half as many places: one of its pixels is twice as wide.)
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	if ( size.x < 1500.0 ) return kdInSun = mix( beyond, mix( 1.0, lit / 6.0, strength ), shown );
+	if ( size.x < 1500.0 ) return kdInSun = mix( beyond, mix( mix( 1.0, lit / 6.0, strength ), farLit, far ), shown );
 	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 12, phi ) * wide, c.z ), 0.0 );`)}
-	return kdInSun = mix( beyond, mix( 1.0, lit / 12.0, strength ), shown );
+	return kdInSun = mix( beyond, mix( mix( 1.0, lit / 12.0, strength ), farLit, far ), shown );
 }
 #define getShadow kdSunShadow
 #endif
@@ -527,7 +568,9 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	const float roof = 2.1;
 	#endif
 	vec4 over = vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 );
+	#ifdef KD_FAR
 	if ( shown < 1.0 ) { beyond = kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 1.0 ); over_ = kdFarSun( over.xyz, vec3( 0.0, 1.0, 0.0 ), 0.2 ); }
+	#endif
 	kdUnder = over_;
 	if ( shown * strength <= 0.0 ) return kdInSun = beyond;
 	over = directionalShadowMatrix[ 0 ] * over;
@@ -546,7 +589,7 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 /** What else the shadows of the far maps fall on, and how far before it a thing has to stand to throw one there, metres: a tree is drawn in more detail than it throws its shadow with. */
 const FAR_LIFT: Partial<Record<SurfaceKind, number>> = { prop: 0.2, plant: 0.8, leaf: 1.2, town: 0.4, works: 0.3 };
 const farOn = (kind: SurfaceKind): string => FAR_LIFT[kind] === undefined ? '' : /* glsl */`
-	#ifdef USE_SHADOWMAP
+	#if defined( USE_SHADOWMAP ) && defined( KD_FAR )
 	reflectedLight.directDiffuse *= kdInSun = kdFarSun( vKdWorld, inverseTransformDirection( normal, viewMatrix ), ${FAR_LIFT[kind].toFixed(2)} );
 	#endif
 `;
@@ -1390,7 +1433,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);
   };
   material.customProgramCacheKey = () => `kd-${kind}${skin ? '-skin' : coat ? '-coat' : ''}`;
-  return material;
+  return asksFar(material);
 }
 
 let lineFrom = Number.NaN;
